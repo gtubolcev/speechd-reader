@@ -1,0 +1,43 @@
+// Copyright (C) 2026 Grigory Tuboltsev
+// SPDX-License-Identifier: MIT
+// Where content/reader.js cuts a text into sentences: node tests/test_sentences.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+
+const src = fs.readFileSync(path.join(__dirname, "..", "extension", "content", "reader.js"), "utf8");
+const a = src.indexOf("/* where to cut a sentence longer");
+const b = src.indexOf("/* ---------- languages");
+assert(a >= 0 && b > a);
+const max = /^const MAX_SENTENCE = (\d+)/m.exec(src)[1];
+const sentences = new Function("unitText", "rangeOf", `const MAX_SENTENCE = ${max};` +
+  src.slice(a, b) + "return (text) => sentencesOf(text, 'ru').map((s) => s.text);")(
+  (text) => ({text, map: null}), () => ({}));
+
+const whole = [
+  "Название (др.-греч. Μηχανισμός των Αντικυθήρων) — устройство.",
+  "Майкл Райт (англ. Michael Wright), специалист.",
+  "Nature Astronomy. — 2018. — Vol. 2.",
+  "Scientific Reports, Article no. 5821.",
+  "Horological Journal, 144 No. 5, 169.",
+  "Freeth,T., Jones, A., Steele,J.M. & Bitsakis, Y. Calendars.",
+  "Proceedings of Science / Eds. A. K. Tzioumis.",
+];
+for (const text of whole)
+  assert.deepStrictEqual(sentences(text), [text], JSON.stringify(sentences(text)));
+assert.strictEqual(sentences("He said no. Then he left.").length, 2);
+assert.strictEqual(sentences("Это кит. Он большой.").length, 2);
+
+// a long sentence: cut after a comma of its second half
+const long = "слово ".repeat(45).trim() + ", " + "дело ".repeat(45).trim() + ".";
+let out = sentences(long);
+assert.strictEqual(out.length, 2);
+assert(out[0].endsWith(","), out[0].slice(-20));
+// without punctuation: not after a preposition
+const run = "a".repeat(5) + " " + "механизм ".repeat(43) + "сод в " + "механизме ".repeat(20);
+out = sentences(run);
+assert(out.every((s) => s.length <= Number(max)), "length");
+assert(!/(^|\s)\p{L}{1,3}$/u.test(out[0]), out[0].slice(-20));
+assert.strictEqual(out.join(" "), run.trim());
+console.log("ok sentences");

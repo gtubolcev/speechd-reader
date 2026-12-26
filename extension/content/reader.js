@@ -22,7 +22,8 @@ if (typeof window.__speechdReader === "object")
 
 const SKIP = "script, style, noscript, template, textarea, select, option, button, input, " +
              "svg, canvas, video, audio, iframe, object, embed, sup, rt, rp, " +
-             "[aria-hidden='true'], [hidden], .speechd-reader-ui";
+             "[aria-hidden='true'], [hidden], .speechd-reader-ui, " +
+             ".mw-editsection";     // Wikipedia's "[edit]" beside each heading
 const NOT_ARTICLE = "nav, aside, footer, header, menu, dialog, form, " +
                     "[role='navigation'], [role='banner'], [role='contentinfo'], " +
                     "[role='complementary'], [role='search'], [role='dialog']";
@@ -105,6 +106,33 @@ function visible(el) {
     : el.getClientRects().length > 0;
 }
 
+/*
+ * Text for screen readers only: on the page it is a clipped pixel or far
+ * outside it (Wikipedia: "Перейти к содержанию", "Перейти обратно:"), which
+ * checkVisibility() counts as visible.
+ */
+function screenReaderOnly(el, cache) {
+  if (!el || el === document.body || el === document.documentElement)
+    return false;
+  let hidden = cache.get(el);
+  if (hidden === undefined) {
+    const cs = getComputedStyle(el);
+    hidden = parseFloat(cs.textIndent) <= -900;
+    if (!hidden && (cs.position === "absolute" || cs.position === "fixed")) {
+      const r = el.getBoundingClientRect();
+      const clip = /^rect\(/.test(cs.clip) &&
+                   cs.clip.slice(5).split(/[,\s]+/).map(parseFloat);
+      hidden = (cs.overflow !== "visible" && (r.width <= 1 || r.height <= 1)) ||
+               (clip && (clip[1] - clip[3] <= 1 || clip[2] - clip[0] <= 1)) ||
+               cs.clipPath === "inset(50%)" ||
+               r.right + window.scrollX < -900 || r.bottom + window.scrollY < -5000;
+    }
+    hidden = !!hidden || screenReaderOnly(el.parentElement, cache);
+    cache.set(el, hidden);
+  }
+  return hidden;
+}
+
 /* the language of @el: explicit lang nearest to it; null for "not said" */
 function declaredLang(el) {
   const holder = el.closest("[lang]");
@@ -122,6 +150,7 @@ function declaredLang(el) {
  */
 function collectUnits(root, accept, range) {
   const units = [];
+  const unseen = new Map();
   let cur = null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(n) {
@@ -147,7 +176,8 @@ function collectUnits(root, accept, range) {
       continue;
     }
     const parent = n.parentElement;
-    if (!parent || !visible(parent) || (accept && !accept(n)))
+    if (!parent || !visible(parent) || screenReaderOnly(parent, unseen) ||
+        (accept && !accept(n)))
       continue;
     let start = 0, end = n.nodeValue.length;
     if (range) {
@@ -217,22 +247,46 @@ function rangeOf(map, start, end) {
   return r;
 }
 
+/* where to cut a sentence longer than MAX_SENTENCE: after the last
+ * punctuation mark of its second half, else at a space, not after a word
+ * of a few letters ("в | механизме") */
+function cutPoint(text, start) {
+  let cut = -1;
+  const window = text.slice(start, start + MAX_SENTENCE);
+  for (const m of window.matchAll(/[,;:)\]»”](?=\s)|\s(?=[—–]\s)/g))
+    if (m.index >= MAX_SENTENCE / 2)
+      cut = start + m.index + 1;
+  if (cut > start)
+    return cut;
+  const space = text.lastIndexOf(" ", start + MAX_SENTENCE);
+  for (cut = space; cut > start && /\s\p{L}{1,3}$/u.test(text.slice(start, cut));)
+    cut = text.lastIndexOf(" ", cut - 1);
+  if (cut <= start)
+    cut = space;
+  return cut > start ? cut : start + MAX_SENTENCE;
+}
+
 function cutLong(text, start, end, out) {
   while (end - start > MAX_SENTENCE) {
-    let cut = text.lastIndexOf(" ", start + MAX_SENTENCE);
-    if (cut <= start)
-      cut = start + MAX_SENTENCE;
+    const cut = cutPoint(text, start);
     out.push([start, cut]);
     start = cut;
   }
   out.push([start, end]);
 }
 
-/* sentences of a unit: [{text, range, lang}] */
+/* initials, and abbreviations a sentence does not end with */
+const ABBREVIATION = new RegExp("(^|[\\s(,«\"„])(\\p{Lu}|\\p{L}{1,3}\\.\\p{L}{1,2}|\\p{L}{1,4}\\.-\\p{L}{1,6}|" +
+                                "Mr|Mrs|Ms|Dr|Prof|St|vs|etc|e\\.g|i\\.e|Eds|Mio|Mrd|Tsd|Nr|ca|bzw|usw|vgl|Jh|Jhd|Abs|Bd|" +
+                                "т|г|гг|ул|им|см|др|пр|н|э|млн|млрд|тыс|руб|св|проф|акад|изд|греч|лат|англ|фр|франц|" +
+                                "нем|исп|итал|араб|евр|ивр|яп|польск|укр|санскр|перс)\\.\\s*$", "u");
+/* these only before a number: "Vol. 2", "No. 5", "стр. 7" */
+const BEFORE_NUMBER = /(^|[\s(,])([Vv]ol|[Nn]o|[Ff]ig|pp|стр|рис|табл|вып)\.\s*$/u;
 /* after "12." a sentence goes on when a month or a lower-case word follows */
 const ORDINAL_NEXT = new RegExp("^\\s*(\\p{Ll}|(Jan|Feb|Mär|Mar|Apr|Mai|May|Jun|Jul|Aug|Sep|Okt|Oct|Nov|Dez|Dec)" +
                                 "|(Januar|Februar|März|April|Juni|Juli|August|September|Oktober|November|Dezember)\\b)", "u");
 
+/* sentences of a unit: [{text, range, lang}] */
 function sentencesOf(unit, lang) {
   const {text, map} = unitText(unit);
   const spans = [];
@@ -248,7 +302,8 @@ function sentencesOf(unit, lang) {
     const prev = spans.length ? text.slice(spans[spans.length - 1][0], s.index) : "";
     // nor a day or ordinal number before a month or a lower-case word ("Am 12. Januar")
     if (spans.length && (/^\s*\[\d+\]\s*$/.test(s.segment) ||
-        /(^|[\s(])(\p{Lu}|\p{L}{1,3}\.\p{L}{1,2}|Mr|Mrs|Ms|Dr|Prof|St|vs|etc|e\.g|i\.e|Mio|Mrd|Tsd|Nr|ca|bzw|usw|vgl|Jh|Jhd|Abs|Bd|т|г|гг|ул|им|см|др|пр|н|э|млн|млрд|тыс|руб)\.\s*$/u.test(prev) ||
+        ABBREVIATION.test(prev) || /^\s*&/.test(s.segment) ||
+        (BEFORE_NUMBER.test(prev) && /^\s*\d/.test(s.segment)) ||
         (/(^|\s)\d{1,2}\.\s*$/.test(prev) && ORDINAL_NEXT.test(s.segment)))) {
       spans[spans.length - 1][1] = s.index + s.segment.length;
       continue;
@@ -485,11 +540,52 @@ function articleUnits() {
       texts.set(t.nodeValue, n - 1);
     return true;
   });
+  addHeadings(units);
   // Readability keeps the title out of the content: read it first
   const h1 = units.length && firstHeading(units[0].block);
   if (h1)
     units.unshift(...collectUnits(h1));
   return units.length ? units : null;
+}
+
+/*
+ * Readability drops section headings it takes for navigation (Wikipedia's,
+ * each in a wrapper with an "[edit]" link). Put back into @units those that
+ * head a part of the article.
+ */
+function addHeadings(units) {
+  if (!units.length)
+    return;
+  const after = (a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  const headings = [...document.querySelectorAll("h2, h3, h4, h5, h6")];
+  const length = (list) => list.reduce((n, u) => n + unitText(u).text.trim().length, 0);
+  const found = [];
+  headings.forEach((h, i) => {
+    if (!visible(h) || units.some((u) => h.contains(u.block) || u.block.contains(h)))
+      return;
+    // the block of the article it stands before, up to the next heading of
+    // its own rank or higher: that is what it heads
+    const at = units.findIndex((u) => after(h, u.block));
+    const next = headings.slice(i + 1).find((x) => x.tagName <= h.tagName);
+    if (at < 0 || (next && !after(units[at].block, next)))
+      return;
+    const nav = h.closest(NOT_ARTICLE);
+    if (nav && !units.some((u) => nav.contains(u.block)))
+      return;
+    // its wrapper holds nothing but the heading: else it is the title of a
+    // box ("Read also") whose content is not in the article
+    let box = h;
+    while (box.parentElement && !units.some((u) => box.parentElement.contains(u.block)))
+      box = box.parentElement;
+    const own = collectUnits(h);
+    if (length(collectUnits(box)) - length(own) > 30)
+      return;
+    // inside the article: not above its first block
+    if (at > 0)
+      found.push({at, own});
+  });
+  for (const {at, own} of found.reverse())
+    units.splice(at, 0, ...own);
 }
 
 /* the title heading just before the article's first block, if any */
