@@ -301,6 +301,72 @@ function cyrillicHint(text) {
 }
 
 /*
+ * A voice reads only its own alphabet: an English one can't read Cyrillic.
+ * The script of @text when it is not Latin, "Latn" or null (no letters) else.
+ * A fifth of Cyrillic letters is enough: Russian text is full of Latin names
+ * and titles, and a Russian voice gets through those.  With @guessed (the
+ * language is only carried over from other text) two letters are enough.
+ */
+const SCRIPTS = [["Cyrl", "ru"], ["Grek", "el"], ["Arab", "ar"], ["Hebr", "he"],
+                 ["Deva", "hi"], ["Armn", "hy"], ["Geor", "ka"], ["Thai", "th"]]
+  .map(([script, lang]) => ({script, lang, re: new RegExp("\\p{Script=" + script + "}", "gu")}));
+
+function textScript(text, guessed = false) {
+  const letters = (text.match(/\p{L}/gu) || []).length;
+  if (!letters)
+    return null;
+  const count = SCRIPTS.map((s) => [s.script, (text.match(s.re) || []).length]);
+  const cyrillic = count[0][1];
+  if (cyrillic * 5 >= letters || (guessed && cyrillic >= 2))
+    return "Cyrl";
+  const [script, n] = count.reduce((a, b) => b[1] > a[1] ? b : a);
+  return n * 2 > letters ? script : "Latn";
+}
+
+/* the scripts @lang is written in, as far as that matters here */
+function langScripts(lang) {
+  try {
+    const l = new Intl.Locale(lang.replace(/_/g, "-"));
+    // written in either
+    if (!l.script && ["sr", "bs", "uz", "az", "kk", "mn", "tg", "tt"].includes(l.language))
+      return ["Cyrl", "Latn", "Arab"];
+    return [l.maximize().script];
+  } catch (e) {
+    return [];
+  }
+}
+
+/*
+ * @lang, unless @text is in a script it is not written in (not Latin): then
+ * the first of @others that is, else the main language of that script.
+ */
+function fitScript(lang, text, others, guessed = false) {
+  const script = textScript(text, guessed);
+  if (!script || script === "Latn" || langScripts(lang || "en").includes(script))
+    return lang;
+  return others.find((l) => l && langScripts(l).includes(script)) ||
+         SCRIPTS.find((s) => s.script === script).lang;
+}
+
+/* sentences read as @lang: those in another alphabet get a language of theirs,
+ * so what was detected before (a long English quote) does not carry over */
+function fitSentences(ss, unit) {
+  if (langOverride)
+    return ss;                            // chosen by hand
+  const d = declaredLang(unit.block);
+  for (const s of ss) {
+    const script = textScript(s.text, unit.guessed);
+    const lang = fitScript(s.lang, s.text, [
+      reader.byScript.get(script), cyrillicHint(s.text), reader.pageLang, d && d.lang,
+      ...(navigator.languages || [navigator.language]),
+    ], unit.guessed);
+    if (lang !== s.lang)
+      s.lang = reader.lastLang = lang;    // numbers after it go the same way
+  }
+  return ss;
+}
+
+/*
  * @loose: also an unreliable answer when one language has at least half the
  * text. For the whole text to read: headlines, dates and names mixed in
  * (opennet.ru: "ru 57%, sr 18%") make it unreliable, yet clear enough.
@@ -334,6 +400,9 @@ async function langOf(unit, text) {
   if (found) {
     const fixed = siteCorrections[found] || found;
     reader.lastLang = fixed;
+    const script = textScript(text);
+    if (script && langScripts(fixed).includes(script))
+      reader.byScript.set(script, fixed);
     if (!d || !d.lang.toLowerCase().startsWith(fixed.split("-")[0].toLowerCase()))
       return fixed;
     return d.lang;
@@ -341,6 +410,7 @@ async function langOf(unit, text) {
   // Too short or unclear to tell (headlines, menus, ">> ещё 3 мини-новости"):
   // the language of the last text detected, else of all the text to read,
   // else what the page says; the browser's language only as the last resort.
+  unit.guessed = true;
   if (reader.lastLang)
     return reader.lastLang;
   if (reader.pageLang && (!d || !d.lang.toLowerCase().startsWith(reader.pageLang.split("-")[0].toLowerCase())))
@@ -477,6 +547,7 @@ const reader = {
   sent: [],                     // sentences in speechd: {id, s}
   nextId: 1,
   lastLang: null,               // last language detected: for short units
+  byScript: new Map(),          // the same, for each alphabet
   lang: null,                   // of the sentence sounding
   pageLang: null,               // detected on all the units together
   generation: 0,
@@ -498,6 +569,7 @@ function stop(tell = true) {
   reader.queue = [];
   reader.sent = [];
   reader.lastLang = null;
+  reader.byScript.clear();
   reader.lang = null;
   reader.pageLang = null;
   clearHighlight();
@@ -555,7 +627,8 @@ async function fill(gen) {
       const lang = await langOf(unit, text);
       if (gen !== reader.generation)
         return;
-      reader.queue.push(...sentencesOf(unit, lang).map((s) => Object.assign(s, {unit})));
+      reader.queue.push(...fitSentences(sentencesOf(unit, lang), unit)
+                        .map((s) => Object.assign(s, {unit})));
       continue;
     }
     const ss = takeGroup();

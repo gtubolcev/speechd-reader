@@ -37,6 +37,7 @@ function make() {
     detect: async () => "en", siteCorrections: {},
     unitText: (u) => ({text: u.join(" ")}),
     langOf: async () => "en",
+    fitSentences: (ss) => ss,
     sentencesOf: (u, lang) => u.map((text) => ({text, lang, range: {getBoundingClientRect: () => ({})}})),
   };
   const names = Object.keys(stubs);
