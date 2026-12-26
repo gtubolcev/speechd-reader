@@ -111,5 +111,25 @@
   },
   "popAllSitesTitle": {
     "message": "Die ▶-Knöpfe und das Feld auf jeder Seite zeigen, ohne vorher dieses Fenster zu öffnen. Firefox fragt nach dem Recht, alle Seiten zu lesen; der Text geht trotzdem nur an den Speech Dispatcher auf diesem Computer."
+  },
+  "voiceTitle": {
+    "message": "Synthesizer und Stimme"
+  },
+  "voiceInfo": {
+    "message": "Synthesizer: $MODULE$\nStimme: $VOICE$\nSprache: $LANGUAGE$",
+    "placeholders": {
+      "module": {
+        "content": "$1"
+      },
+      "voice": {
+        "content": "$2"
+      },
+      "language": {
+        "content": "$3"
+      }
+    }
+  },
+  "voiceAuto": {
+    "message": "wählt der Synthesizer selbst"
   }
 }

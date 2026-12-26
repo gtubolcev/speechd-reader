@@ -15,6 +15,8 @@ let port = null;
 let speakingTab = null;      // tab id whose utterances are in the host
 let nextId = 1;
 const pending = new Map();   // host id -> {tab, id (the tab's own)}
+const asking = new Map();    // host id -> answer(), questions about the voice
+const ASK_TIMEOUT_MS = 10000;
 let idleTimer = null;
 let lastError = null;
 let paused = false;          // the speaking tab is paused
@@ -39,6 +41,8 @@ function hostPort() {
     for (const {tab, id} of pending.values())
       toTab(tab, {type: "event", event: "error", id, message: err});
     pending.clear();
+    for (const answer of [...asking.values()])
+      answer({error: err});
     speakingTab = null;
     paused = false;
     broadcast();
@@ -52,7 +56,7 @@ function hostPort() {
 function touch() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (port && pending.size === 0) {
+    if (port && pending.size === 0 && asking.size === 0) {
       port.disconnect();
       port = null;
     }
@@ -70,6 +74,13 @@ function onHostMessage(msg) {
     lastError = msg.message;
     return;
   }
+  const answer = asking.get(msg.id);
+  if (answer) {
+    answer(msg.event === "voice" ? {module: msg.module, voice: msg.voice}
+                                 : {error: msg.message});
+    touch();
+    return;
+  }
   const p = pending.get(msg.id);
   if (!p)
     return;
@@ -77,6 +88,27 @@ function onHostMessage(msg) {
     pending.delete(msg.id);
   toTab(p.tab, {type: "event", event: msg.event, id: p.id, part: msg.part, message: msg.message});
   touch();
+}
+
+/* which synthesizer and voice would speak @lang */
+function askVoice(lang) {
+  return new Promise((resolve) => {
+    const id = nextId++;          // shared with "speak": errors carry the id
+    let timer = null;
+    const answer = (r) => {
+      clearTimeout(timer);
+      asking.delete(id);
+      resolve(r);
+    };
+    timer = setTimeout(answer, ASK_TIMEOUT_MS, {error: "the speech host does not answer"});
+    asking.set(id, answer);
+    try {
+      hostPort().postMessage({cmd: "voice", id, lang: lang || null});
+    } catch (e) {
+      answer({error: String(e)});
+    }
+    touch();
+  });
 }
 
 /* @except: the tab that asked, which has stopped already */
@@ -171,6 +203,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     return;
   case "status":
     return Promise.resolve({speakingTab, lastError, paused, you: tab});
+  case "voice":
+    return askVoice(msg.lang);
   case "run":         // from the popup
     return runInTab(msg.tab, msg.action, {lang: msg.lang, on: msg.on});
   case "shortcuts":   // the page's script: our keys, to win over accesskeys

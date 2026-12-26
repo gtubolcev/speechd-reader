@@ -29,6 +29,9 @@ Layout:
 Controls: a floating reading panel on the page (on by default; it keeps
 its place across tabs, and its stop and pause act on whichever tab speaks),
 ▶ buttons next to paragraphs, the toolbar popup and the context menu.
+The synthesizer and voice in use: ⓘ on the panel (on hover) and a line in
+the popup. Speech Dispatcher cannot tell the voice, so it is taken from the
+module's `…Voice "lang" "name"` settings; without one the module chooses.
 Without extra rights the extension enters a page only after a user action
 (opening the popup, a menu item, a shortcut). "On all sites by itself" in
 the popup asks Firefox for the optional right to read all sites; then the

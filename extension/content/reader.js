@@ -477,6 +477,7 @@ const reader = {
   sent: [],                     // sentences in speechd: {id, s}
   nextId: 1,
   lastLang: null,               // last language detected: for short units
+  lang: null,                   // of the sentence sounding
   pageLang: null,               // detected on all the units together
   generation: 0,
   requeue: 0,                   // timer: put lost sentences back
@@ -497,6 +498,7 @@ function stop(tell = true) {
   reader.queue = [];
   reader.sent = [];
   reader.lastLang = null;
+  reader.lang = null;
   reader.pageLang = null;
   clearHighlight();
   panelUpdate();
@@ -571,6 +573,10 @@ async function fill(gen) {
 }
 
 function show(s) {
+  if (s.lang !== reader.lang) {
+    reader.lang = s.lang;
+    tipRefresh();
+  }
   hlSentence.clear();
   hlSentence.add(s.range);
   hlBlock.clear();
@@ -645,6 +651,42 @@ function requeueLost(gen) {
   }
   reader.queue.unshift(...lost);
   fill(gen);
+}
+
+/* ---------- which synthesizer and voice ---------- */
+
+/* the language of the sentence sounding; when quiet, the one the page would
+ * most likely be read in */
+async function currentLang() {
+  if (reader.active && reader.lang)
+    return reader.lang;
+  if (langOverride)
+    return langOverride;
+  let sample = "";
+  for (const u of pageUnits()) {
+    if (sample.length >= 2000)
+      break;
+    sample += unitText(u).text + "\n";
+  }
+  const found = await detect(sample, true);
+  if (found)
+    return siteCorrections[found] || found;
+  return document.documentElement.lang || navigator.language;
+}
+
+async function voiceText() {
+  const lang = await currentLang();
+  const r = await browser.runtime.sendMessage({type: "voice", lang}).catch((e) => ({error: e.message}));
+  if (!r || r.error)
+    return (r && r.error) || browser.i18n.getMessage("speechFailed");
+  let name = lang;
+  try {
+    const code = lang.split(/[-_]/)[0].toLowerCase();
+    name = new Intl.DisplayNames([browser.i18n.getUILanguage()], {type: "language"}).of(code) +
+           " (" + code + ")";
+  } catch (e) { /* a tag Intl does not know */ }
+  return browser.i18n.getMessage("voiceInfo",
+    [r.module || "?", r.voice || browser.i18n.getMessage("voiceAuto"), name]);
 }
 
 /* ---------- a small notice in the page ---------- */
@@ -928,7 +970,15 @@ select { max-width: 9em; padding: 2px; }
 .speed { display: flex; align-items: center; gap: 3px; }
 input[type=range] { width: 80px; margin: 0; }
 .val { min-width: 2.2em; text-align: end; font-variant-numeric: tabular-nums; opacity: .8; }
-.close { border: none; background: none; padding: 2px 5px; opacity: .7; }/* after the rules above: the same selectors, so the later rule wins */
+.close { border: none; background: none; padding: 2px 5px; opacity: .7; }
+.tip {
+  position: absolute; bottom: calc(100% + 4px); width: max-content;
+  max-width: calc(100vw - 16px); box-sizing: border-box; white-space: pre-wrap;
+  padding: 5px 9px; border-radius: 6px; border: 1px solid #8f8f9d;
+  background: inherit; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); pointer-events: none;
+}
+.tip.below { bottom: auto; top: calc(100% + 4px); }
+/* after the rules above: the same selectors, so the later rule wins */
 @media (prefers-color-scheme: dark) {
   .bar { background: #2b2a33; color: #fbfbfe; border-color: #5b5b66; }
   button, select { background: #42414d; color: #fbfbfe; border-color: #5b5b66; }
@@ -994,6 +1044,49 @@ async function panelRate(change) {
 /* what the other tabs do: the panel of a quiet tab stops or pauses the one
  * that speaks */
 const busy = {speaking: false, own: false, paused: false};
+
+/* our own tooltip, not title="": the answer comes from the host a moment
+ * later and changes while reading */
+let tipAsked = 0;
+async function tipRefresh() {
+  const tip = panel.host && panel.el.tip;
+  if (!tip || tip.hidden)
+    return;
+  const asked = ++tipAsked;
+  const text = await voiceText();
+  if (asked !== tipAsked || !panel.host || panel.el.tip !== tip)
+    return;
+  tip.textContent = text;
+  tipPlace();
+}
+
+/* above the bar, below it at the top of the window, and inside the window */
+function tipPlace() {
+  const {bar, info, tip} = panel.el;
+  tip.style.left = "0px";
+  tip.classList.remove("below");
+  const b = bar.getBoundingClientRect(), i = info.getBoundingClientRect();
+  const t = tip.getBoundingClientRect();
+  if (b.top < t.height + 8)
+    tip.classList.add("below");
+  const x = Math.max(8, Math.min(i.left, window.innerWidth - t.width - 8));
+  tip.style.left = x - b.left - bar.clientLeft + "px";
+}
+
+function tipShow() {
+  const {tip} = panel.el;
+  if (!tip.hidden)
+    return;
+  tip.textContent = "…";
+  tip.hidden = false;
+  tipPlace();
+  tipRefresh();
+}
+
+function tipHide() {
+  if (panel.el.tip)
+    panel.el.tip.hidden = true;
+}
 
 function panelUpdate() {
   if (!panel.host)
@@ -1091,7 +1184,20 @@ async function panelShow() {
   el.lang.title = msg("popLang");
   el.lang.addEventListener("change", () => {
     langOverride = el.lang.value || null;
+    tipRefresh();
   });
+
+  el.info = panelButton("ⓘ", "", () => tipShow(), "info");
+  el.info.setAttribute("aria-label", msg("voiceTitle"));
+  el.info.setAttribute("aria-describedby", "tip");
+  el.tip = document.createElement("div");
+  el.tip.id = "tip";
+  el.tip.className = "tip";
+  el.tip.setAttribute("role", "tooltip");
+  el.tip.hidden = true;
+  for (const [type, fn] of [["mouseenter", tipShow], ["focus", tipShow],
+                            ["mouseleave", tipHide], ["blur", tipHide]])
+    el.info.addEventListener(type, fn);
 
   const speed = document.createElement("span");
   speed.className = "speed";
@@ -1109,7 +1215,7 @@ async function panelShow() {
   speed.append("🐢", el.range, el.val, el.reset);
 
   const close = panelButton("✕", msg("panelClose"), panelHide, "close");
-  bar.append(grip, read, el.pause, el.stopB, pick, page, el.lang, speed, close);
+  bar.append(grip, read, el.pause, el.stopB, pick, page, el.lang, el.info, speed, close, el.tip);
   root.append(style, bar);
   panel.host = host;
   panel.root = root;
@@ -1184,9 +1290,12 @@ async function act(msg) {
     if (!reader.paused)
       fill(reader.generation);
     return {ok: true, paused: reader.paused};
+  case "voice":
+    return {ok: true, text: await voiceText()};
   case "set-lang":
     langOverride = msg.lang || null;
     panelUpdate();
+    tipRefresh();
     return {ok: true};
   case "buttons":
     if (msg.on) hoverStart(); else hoverStop();

@@ -111,5 +111,25 @@
   },
   "popAllSitesTitle": {
     "message": "Show the ▶ buttons and the panel on every page without opening this window first. Firefox asks for the right to read all sites; the text still goes only to Speech Dispatcher on this computer."
+  },
+  "voiceTitle": {
+    "message": "Synthesizer and voice"
+  },
+  "voiceInfo": {
+    "message": "Synthesizer: $MODULE$\nVoice: $VOICE$\nLanguage: $LANGUAGE$",
+    "placeholders": {
+      "module": {
+        "content": "$1"
+      },
+      "voice": {
+        "content": "$2"
+      },
+      "language": {
+        "content": "$3"
+      }
+    }
+  },
+  "voiceAuto": {
+    "message": "chosen by the synthesizer"
   }
 }

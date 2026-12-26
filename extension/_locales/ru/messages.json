@@ -111,5 +111,25 @@
   },
   "popAllSitesTitle": {
     "message": "Показывать кнопки ▶ и панель на каждой странице, не открывая сначала это окно. Firefox спросит право читать все сайты; текст по-прежнему уходит только в Speech Dispatcher на этом компьютере."
+  },
+  "voiceTitle": {
+    "message": "Синтезатор и голос"
+  },
+  "voiceInfo": {
+    "message": "Синтезатор: $MODULE$\nГолос: $VOICE$\nЯзык: $LANGUAGE$",
+    "placeholders": {
+      "module": {
+        "content": "$1"
+      },
+      "voice": {
+        "content": "$2"
+      },
+      "language": {
+        "content": "$3"
+      }
+    }
+  },
+  "voiceAuto": {
+    "message": "выбирает сам синтезатор"
   }
 }

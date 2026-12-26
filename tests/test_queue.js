@@ -31,7 +31,7 @@ function make() {
   const stubs = {
     browser,
     hlSentence: {clear() {}, add() {}}, hlBlock: {clear() {}, add() {}},
-    panelUpdate() {}, show() {}, notice: (t) => notices.push(t),
+    panelUpdate() {}, tipRefresh() {}, notice: (t) => notices.push(t),
     document: {createRange: () => ({selectNodeContents() {}})},
     window: {innerHeight: 1000},
     detect: async () => "en", siteCorrections: {},

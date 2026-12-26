@@ -8,6 +8,8 @@ button { font: inherit; padding: 5px 8px; }
 .field select, .field input { flex: 1; }
 .check { display: block; margin: 2px 0; }
 #rate-value { width: 2.5em; text-align: end; }
+#voice { margin: 0 0 4px; color: GrayText; white-space: pre-line; overflow-wrap: anywhere; }
+#voice:empty { display: none; }
 #status { min-height: 1.2em; margin: 8px 0 0; color: GrayText; }
 #status.error { color: #d70022; }
 [hidden] { display: none !important; }

@@ -6,10 +6,13 @@
 Speaks text through Speech Dispatcher. Each message carries its language,
 and Speech Dispatcher uses the user's configuration (DefaultModule,
 LanguageDefaultModule, the module's voice for the language, DefaultRate, ...).
+The one configuration read by the host itself is for showing the voice (the
+server cannot tell it): the "...Voice "lang" "name"" lines of the module's
+file, read the way the linux-tts modules read them.
 One exception: when the module the server gives for a language has no voice
 for it (DefaultModule "vosk" and a German page), the host picks a module that
 has one: a voice for the exact language first (de-AT), then for the base
-language, espeak last. The host reads no configuration file: it asks the
+language, espeak last. For the routing the host asks the
 server (GET OUTPUT_MODULE after SET LANGUAGE, LIST OUTPUT_MODULES, LIST
 SYNTHESIS_VOICES) on a short connection of its own. What it picked goes to
 ~/.cache/speechd-reader/host.log (languages and modules only, never the text).
@@ -22,11 +25,14 @@ Protocol (native messaging: 32-bit native-endian length + UTF-8 JSON):
             while the last one plays)
        {"cmd": "stop"}
        {"cmd": "rate", "value": -100..100 or null}   (null: the user's default)
+       {"cmd": "voice", "id": N, "lang": "uk"}   (who would speak it)
        {"cmd": "hello"}
   out: {"event": "begin"|"end"|"cancel", "id": N}
        {"event": "mark", "id": N, "part": K}   (part K begins to sound)
        {"event": "lost", "id": N}   (the server went away before N ended:
                                      speak it again, a new server answers)
+       {"event": "voice", "id": N, "module": "..." or null,
+        "voice": "..." or null}   (null voice: the module picks it)
        {"event": "hello", "version": "...", "rate": R}
        {"event": "error", "id": N or null, "message": "..."}
 """
@@ -84,6 +90,10 @@ def connection_alive(client):
 
 LOG_MAX = 256 * 1024
 FALLBACK_LAST = ("espeak-ng", "espeak", "espeak-ng-mbrola", "dummy")
+SYS_CONF_DIR = "/etc/speech-dispatcher/modules"
+CONF_MAX = 1024 * 1024
+# <Prefix>Voice "lang" "name"  (espeak's AddVoice has three arguments)
+VOICE_LINE = re.compile(r'''^[ \t]*\w*Voice[ \t]+"([^"\n]+)"[ \t]+"([^"\n]+)"[ \t\r]*$''', re.M)
 
 
 def log(line):
@@ -100,6 +110,25 @@ def log(line):
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n")
     except OSError:
         pass
+
+
+def configured_voices(module):
+    """{language tag: voice} from @module's configuration files, the system
+    one first, then the user's (the later line wins, as in the modules)."""
+    voices = {}
+    if not module or "/" in module or module.startswith("."):
+        return voices
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    for directory in (SYS_CONF_DIR, os.path.join(base, "speech-dispatcher", "modules")):
+        try:
+            with open(os.path.join(directory, module + ".conf"), encoding="utf-8",
+                      errors="replace") as f:
+                text = f.read(CONF_MAX)
+        except (OSError, ValueError):
+            continue
+        for language, name in VOICE_LINE.findall(text):
+            voices[language.lower()] = name
+    return voices
 
 
 def get(client, what):
@@ -197,6 +226,7 @@ class Speaker:
         self.checked = 0.0
         self.outstanding = set()    # ids spoken and not yet ended
         self.voices = {}            # module -> set of voice languages, per server defaults
+        self.names = {}             # module -> [(voice name, language)], with them
         self.routes = {}            # language -> (chosen, configured) module
         threading.Thread(target=self.watch, daemon=True).start()
 
@@ -264,7 +294,7 @@ class Speaker:
             state = self.server_state()
             defaults = state[0] if state else None
             if defaults != self.defaults:
-                self.routes, self.voices = {}, {}
+                self.routes, self.voices, self.names = {}, {}, {}
             self.defaults = defaults
             self.checked = time.monotonic()
             self.client = self.speechd.SSIPClient("speechd-reader", "browser",
@@ -302,16 +332,17 @@ class Speaker:
         """Voice languages of @module, asked on a connection of its own (the
         reading connection keeps its module)."""
         if module not in self.voices:
-            langs = set()
+            langs, names = set(), []
             probe = self.speechd.SSIPClient("speechd-reader", "probe", autospawn=True)
             try:
                 probe.set_output_module(module)
                 for voice in probe.list_synthesis_voices():
                     if len(voice) > 1 and voice[1]:
                         langs.add(voice[1].lower().replace("_", "-"))
+                        names.append((voice[0], voice[1]))
             finally:
                 probe.close()
-            self.voices[module] = langs
+            self.voices[module], self.names[module] = langs, names
         return self.voices[module]
 
     def has_voice(self, module, language):
@@ -362,6 +393,37 @@ class Speaker:
             return fn(probe)
         finally:
             probe.close()
+
+    def voice_of(self, module, language):
+        """The voice @module takes for @language, or None when that is the
+        module's own choice: the one its configuration names for the
+        language, or the only one it has."""
+        try:
+            self.module_languages(module)
+        except Exception:
+            return None
+        names = self.names.get(module, [])
+        base = language.split("-")[0]
+        # like the linux-tts modules: keyed by the tag as written, looked up
+        # by the base language
+        wanted = configured_voices(module).get(base)
+        if wanted is not None:
+            for name, _ in names:
+                if name.lower() == wanted.lower():
+                    return name
+        own = [name for name, voice_lang in names if same_language(voice_lang, language)]
+        return own[0] if len(own) == 1 else None
+
+    def who(self, lang):
+        """(module, voice) that would speak a text in @lang now"""
+        language = speechd_language(lang)
+
+        def do(client):
+            module = self.route(language)[0] if language else get(client, "OUTPUT_MODULE")
+            voice = self.voice_of(module, language) if module and language else None
+            return module, voice
+
+        return self.call(do)
 
     def speak(self, msg_id, parts, lang):
         ct = self.speechd.CallbackType
@@ -470,6 +532,11 @@ def main():
                                               or not -100 <= value <= 100):
                         raise ValueError("rate must be -100..100 or null")
                     speaker.set_rate(value)
+                elif cmd == "voice":
+                    if not isinstance(msg_id, int):
+                        raise ValueError("voice needs an integer id")
+                    module, voice = speaker.who(msg.get("lang"))
+                    send({"event": "voice", "id": msg_id, "module": module, "voice": voice})
                 elif cmd == "hello":
                     send({"event": "hello", "version": VERSION, "rate": speaker.rate})
                 else:

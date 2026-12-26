@@ -46,6 +46,12 @@ async function refresh() {
     status(bg.lastError, true);
 }
 
+/* who would speak this page */
+async function showVoice() {
+  const r = await run("voice");
+  $("voice").textContent = (r && r.text) || "";
+}
+
 async function fillLanguages() {
   const names = new Intl.DisplayNames([navigator.language], {type: "language"});
   const codes = new Set([...(await browser.i18n.getAcceptLanguages()), navigator.language,
@@ -90,7 +96,10 @@ $("page").onclick = async () => { const r = await run("page"); if (r && r.ok) do
 $("pick").onclick = async () => { await run("pick-element"); done(); };
 $("pause").onclick = async () => { await run("toggle-pause"); refresh(); };
 $("stop").onclick = async () => { await run("stop"); refresh(); };
-$("lang").onchange = () => run("set-lang", {lang: $("lang").value});
+$("lang").onchange = async () => {
+  await run("set-lang", {lang: $("lang").value});
+  showVoice();
+};
 $("rate").oninput = saveRate;
 $("buttons").onchange = () => {
   save({buttons: $("buttons").checked});
@@ -127,6 +136,8 @@ $("pin").onclick = async () => {
   await loadSettings();
   // opening the popup is the user's gesture that lets the extension into
   // the page (activeTab): go in once, so the ▶ buttons show up there
-  await run("attach");
+  const attached = await run("attach");
   refresh();
+  if (attached && !attached.error)
+    showVoice();
 })();

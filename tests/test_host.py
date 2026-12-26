@@ -236,6 +236,47 @@ def test_fallback():
         fake.SSIPClient = FakeClient
     reset_server()
 
+@quiet
+def test_voice():
+    """Who would speak: the module of the language, and the voice its
+    configuration names (user over system), or the only one it has."""
+    reset_server()
+    system, config = tempfile.mkdtemp(), tempfile.mkdtemp()
+    old = host.SYS_CONF_DIR, os.environ.get("XDG_CONFIG_HOME")
+    host.SYS_CONF_DIR, os.environ["XDG_CONFIG_HOME"] = system, config
+    user = os.path.join(config, "speech-dispatcher", "modules")
+    os.makedirs(user)
+    with open(os.path.join(system, "a.conf"), "w") as f:
+        f.write('XVoice "ru" "one"\nXVoice "en" "two"\n')
+    with open(os.path.join(user, "a.conf"), "w") as f:
+        f.write('# XVoice "ru" "no"\nXVoice "ru" "TWO"\nAddVoice "en" "MALE1" "x"\n'
+                'XVoice "en" "gone"\n')
+
+    class Named(FakeClient):
+        def list_synthesis_voices(self):
+            if self.output_module() == "a":
+                return [("one", "ru", "none"), ("two", "ru", "none"),
+                        ("e1", "en", "none"), ("e2", "en", "none")]
+            return [("solo", "de", "none")]
+    fake.SSIPClient = Named
+    try:
+        sp = host.Speaker()
+        assert sp.who("ru-RU") == ("a", "two"), sp.who("ru-RU")
+        assert sp.who("en") == ("a", None), sp.who("en")     # "gone" is no voice of it
+        assert sp.who("de") == ("b", "solo"), sp.who("de")   # the fallback module
+        assert sp.who(None) == ("a", None)
+        assert host.configured_voices("../a") == {}
+        r = run({"cmd": "voice", "id": 5, "lang": "ru"}, {"cmd": "voice", "lang": "ru"})
+        assert r[0] == {"event": "voice", "id": 5, "module": "a", "voice": "two"}, r
+        assert r[1]["event"] == "error", r
+    finally:
+        fake.SSIPClient = FakeClient
+        host.SYS_CONF_DIR = old[0]
+        if old[1] is None:
+            del os.environ["XDG_CONFIG_HOME"]
+        else:
+            os.environ["XDG_CONFIG_HOME"] = old[1]
+
 def test_server_crash():
     """The server dies with utterances in it: they come back as lost, and
     the next speak opens a new connection."""
