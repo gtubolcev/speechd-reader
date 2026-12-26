@@ -954,7 +954,10 @@ const PANEL_CSS = `
 :host { all: initial; }
 .bar {
   position: fixed; z-index: 2147483647; display: flex; flex-wrap: wrap;
-  align-items: center; gap: 4px; max-width: calc(100vw - 16px); box-sizing: border-box;
+  align-items: center; gap: 4px; box-sizing: border-box;
+  /* one row unless the window is narrow: by itself a fixed box is squeezed
+     into what is right of its left edge, and ✕ went to a second row */
+  width: max-content; max-width: calc(100vw - 16px);
   padding: 4px 6px; border-radius: 8px; border: 1px solid #8f8f9d;
   background: #f9f9fb; color: #15141a; font: 13px/1.3 system-ui, sans-serif;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .3); user-select: none;
