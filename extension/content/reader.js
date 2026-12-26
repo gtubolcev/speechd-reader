@@ -372,6 +372,9 @@ function fitSentences(ss, unit) {
  * (opennet.ru: "ru 57%, sr 18%") make it unreliable, yet clear enough.
  */
 async function detect(text, loose = false) {
+  // the indentation of the source is not text: with it "Передняя сторона"
+  // passed for long enough to detect, and came out Ukrainian
+  text = text.replace(/\s+/g, " ").trim();
   if (!browser.i18n.detectLanguage || text.length < 30)
     return cyrillicHint(text);
   try {
