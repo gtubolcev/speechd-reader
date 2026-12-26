@@ -261,13 +261,14 @@ def test_voice():
     fake.SSIPClient = Named
     try:
         sp = host.Speaker()
-        assert sp.who("ru-RU") == ("a", "two"), sp.who("ru-RU")
-        assert sp.who("en") == ("a", None), sp.who("en")     # "gone" is no voice of it
-        assert sp.who("de") == ("b", "solo"), sp.who("de")   # the fallback module
-        assert sp.who(None) == ("a", None)
+        assert sp.who("ru-RU") == ("a", "two", False), sp.who("ru-RU")
+        assert sp.who("en") == ("a", None, False), sp.who("en")     # "gone" is no voice of it
+        assert sp.who("de") == ("b", "solo", False), sp.who("de")   # the fallback module
+        assert sp.who(None) == ("a", None, False)
         assert host.configured_voices("../a") == {}
         r = run({"cmd": "voice", "id": 5, "lang": "ru"}, {"cmd": "voice", "lang": "ru"})
-        assert r[0] == {"event": "voice", "id": 5, "module": "a", "voice": "two"}, r
+        assert r[0] == {"event": "voice", "id": 5, "synthesizer": "a", "voice": "two",
+                        "auto": False}, r
         assert r[1]["event"] == "error", r
     finally:
         fake.SSIPClient = FakeClient
@@ -276,6 +277,30 @@ def test_voice():
             del os.environ["XDG_CONFIG_HOME"]
         else:
             os.environ["XDG_CONFIG_HOME"] = old[1]
+
+def test_auto_voice():
+    """No setting names a voice: audiocpp's own choice, and the model as
+    the synthesizer."""
+    voices = [("teratts-en-f3", "en", "female"), ("teratts-en-m2-whisper", "en", "male"),
+              ("supertonic-en-male-1", "en", "male"), ("supertonic-uk-female-1", "uk", "female"),
+              ("supertonic-uk-male-1", "uk", "male"), ("supertonic-uk-male-2", "uk", "male"),
+              ("piper-kk-one", "kk", "none"), ("piper-kk-two", "kk", "male"),
+              ("kokoro-en-us-am_fenrir", "en-US", "male")]
+    for language, kind, voice in (("en", "CHILD_MALE", "teratts-en-m2-whisper"),
+                                  ("en", "female1", "teratts-en-f3"),
+                                  ("uk", "male2", "supertonic-uk-male-2"),
+                                  ("kk", "male1", "piper-kk-one"),
+                                  ("sv", None, "teratts-en-f3")):
+        assert host.auto_voice(voices, language, kind) == voice, (language, kind)
+    assert host.auto_voice([], "en", "male1") is None
+    for args, shown in ((("audiocpp-vulkan-rs", "piper-ru-denis", "ru"), ("Piper", "denis")),
+                        (("audiocpp", "kokoro-en-us-am_fenrir", "en-US"), ("Kokoro", "am_fenrir")),
+                        (("audiocpp", "supertonic-uk-male-1", "uk"), ("Supertonic", "male-1")),
+                        (("audiocpp", "mms-ru", "ru"), ("MMS", "ru")),
+                        (("rhvoice", "anna", "ru"), ("RHVoice", "anna")),
+                        (("espeak-ng", None, None), ("espeak-ng", None))):
+        assert host.described(*args) == shown, args
+
 
 def test_server_crash():
     """The server dies with utterances in it: they come back as lost, and

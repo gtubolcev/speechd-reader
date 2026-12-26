@@ -116,9 +116,9 @@
     "message": "Синтезатор и голос"
   },
   "voiceInfo": {
-    "message": "Синтезатор: $MODULE$\nГолос: $VOICE$\nЯзык: $LANGUAGE$",
+    "message": "Синтезатор: $SYNTHESIZER$\nГолос: $VOICE$\nЯзык: $LANGUAGE$",
     "placeholders": {
-      "module": {
+      "synthesizer": {
         "content": "$1"
       },
       "voice": {
@@ -126,6 +126,14 @@
       },
       "language": {
         "content": "$3"
+      }
+    }
+  },
+  "voiceByDefault": {
+    "message": "$VOICE$ (выбран автоматически)",
+    "placeholders": {
+      "voice": {
+        "content": "$1"
       }
     }
   },

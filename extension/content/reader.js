@@ -685,8 +685,9 @@ async function voiceText() {
     name = new Intl.DisplayNames([browser.i18n.getUILanguage()], {type: "language"}).of(code) +
            " (" + code + ")";
   } catch (e) { /* a tag Intl does not know */ }
-  return browser.i18n.getMessage("voiceInfo",
-    [r.module || "?", r.voice || browser.i18n.getMessage("voiceAuto"), name]);
+  const voice = !r.voice ? browser.i18n.getMessage("voiceAuto")
+    : r.auto ? browser.i18n.getMessage("voiceByDefault", r.voice) : r.voice;
+  return browser.i18n.getMessage("voiceInfo", [r.synthesizer || "?", voice, name]);
 }
 
 /* ---------- a small notice in the page ---------- */

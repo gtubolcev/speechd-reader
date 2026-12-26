@@ -76,8 +76,9 @@ function onHostMessage(msg) {
   }
   const answer = asking.get(msg.id);
   if (answer) {
-    answer(msg.event === "voice" ? {module: msg.module, voice: msg.voice}
-                                 : {error: msg.message});
+    answer(msg.event === "voice"
+           ? {synthesizer: msg.synthesizer, voice: msg.voice, auto: msg.auto}
+           : {error: msg.message});
     touch();
     return;
   }

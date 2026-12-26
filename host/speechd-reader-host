@@ -8,7 +8,9 @@ and Speech Dispatcher uses the user's configuration (DefaultModule,
 LanguageDefaultModule, the module's voice for the language, DefaultRate, ...).
 The one configuration read by the host itself is for showing the voice (the
 server cannot tell it): the "...Voice "lang" "name"" lines of the module's
-file, read the way the linux-tts modules read them.
+file, read the way the linux-tts modules read them. Without such a line the
+host repeats the choice audiocpp makes by itself. The synthesizer it shows is
+the model ("Piper"), which audiocpp names first in its voice names.
 One exception: when the module the server gives for a language has no voice
 for it (DefaultModule "vosk" and a German page), the host picks a module that
 has one: a voice for the exact language first (de-AT), then for the base
@@ -31,12 +33,14 @@ Protocol (native messaging: 32-bit native-endian length + UTF-8 JSON):
        {"event": "mark", "id": N, "part": K}   (part K begins to sound)
        {"event": "lost", "id": N}   (the server went away before N ended:
                                      speak it again, a new server answers)
-       {"event": "voice", "id": N, "module": "..." or null,
-        "voice": "..." or null}   (null voice: the module picks it)
+       {"event": "voice", "id": N, "synthesizer": "..." or null,
+        "voice": "..." or null, "auto": bool}
+           (null voice: not known; auto: no setting names it)
        {"event": "hello", "version": "...", "rate": R}
        {"event": "error", "id": N or null, "message": "..."}
 """
 
+import itertools
 import json
 from xml.sax.saxutils import escape
 import os
@@ -129,6 +133,58 @@ def configured_voices(module):
         for language, name in VOICE_LINE.findall(text):
             voices[language.lower()] = name
     return voices
+
+
+# the models in audiocpp's voice names ("piper-ru-irina"), and the modules of
+# one model, as the settings dialog names them
+MODEL_NAMES = {
+    "kokoro": "Kokoro", "mms": "MMS", "piper": "Piper", "pocket": "Pocket TTS",
+    "rhvoice": "RHVoice", "silero": "Silero", "supertonic": "Supertonic",
+    "teratts": "TeraTTS", "tinyvoca": "tiny-voca-ru", "vits": "VITS",
+    "vosk": "Vosk TTS",
+}
+
+
+def module_base(module):
+    """the module without the suffix of its graphics card variant"""
+    return module[:-10] if module.endswith("-vulkan-rs") else module
+
+
+def auto_voice(voices, language, voice_type):
+    """The voice tts-module.c (pick_voice) takes when no setting names one:
+    among the @voices [(name, language, gender)] of the language, else of
+    English, else all, the n-th of the first model with the gender of
+    @voice_type, else the n-th. The list does not say which model a voice is
+    of: a run of one family is taken for a model, each Piper voice for one."""
+    for wanted in (language.split("-")[0], "en"):
+        found = [v for v in voices if v[1].lower() == wanted]
+        if found:
+            break
+    else:
+        found = voices
+    if not found:
+        return None
+    family = found[0][0].split("-")[0]
+    model = found[:1] if family == "piper" else list(
+        itertools.takewhile(lambda v: v[0].split("-")[0] == family, found))
+    kind = re.fullmatch(r"(?:child_)?(female|male)?([0-9]{0,3})", (voice_type or "").lower())
+    gender, number = kind.groups() if kind else (None, "")
+    index = min(int(number or 1), 100) - 1
+    same = [v for v in model if gender and v[2] == gender] or model
+    return same[max(index, 0) % len(same)][0]
+
+
+def described(module, voice, language):
+    """(synthesizer, voice) as the user knows them: "Piper", "denis" for the
+    voice piper-ru-denis of audiocpp. @language is the voice's own."""
+    base = module_base(module)
+    if base != "audiocpp" or voice is None:
+        return MODEL_NAMES.get(base, module), voice
+    model, _, rest = voice.partition("-")
+    prefix = (language or "").lower().replace("_", "-") + "-"
+    if rest.lower().startswith(prefix):
+        rest = rest[len(prefix):]
+    return MODEL_NAMES.get(model.lower(), model), rest or voice
 
 
 def get(client, what):
@@ -226,7 +282,7 @@ class Speaker:
         self.checked = 0.0
         self.outstanding = set()    # ids spoken and not yet ended
         self.voices = {}            # module -> set of voice languages, per server defaults
-        self.names = {}             # module -> [(voice name, language)], with them
+        self.names = {}             # module -> [(name, language, gender)], with them
         self.routes = {}            # language -> (chosen, configured) module
         threading.Thread(target=self.watch, daemon=True).start()
 
@@ -339,7 +395,7 @@ class Speaker:
                 for voice in probe.list_synthesis_voices():
                     if len(voice) > 1 and voice[1]:
                         langs.add(voice[1].lower().replace("_", "-"))
-                        names.append((voice[0], voice[1]))
+                        names.append((voice[0], voice[1], voice[2] if len(voice) > 2 else None))
             finally:
                 probe.close()
             self.voices[module], self.names[module] = langs, names
@@ -394,34 +450,47 @@ class Speaker:
         finally:
             probe.close()
 
-    def voice_of(self, module, language):
-        """The voice @module takes for @language, or None when that is the
-        module's own choice: the one its configuration names for the
-        language, or the only one it has."""
+    def voice_of(self, module, language, voice_type):
+        """(voice, auto): the voice @module takes for @language, the one its
+        configuration names or, auto, its own choice; (None, False) when
+        that cannot be told."""
+        # asked again each time: the automatic choice goes by the order of
+        # the list, which a restarted module may have changed
+        self.voices.pop(module, None)
         try:
             self.module_languages(module)
         except Exception:
-            return None
+            return None, False
         names = self.names.get(module, [])
-        base = language.split("-")[0]
         # like the linux-tts modules: keyed by the tag as written, looked up
         # by the base language
-        wanted = configured_voices(module).get(base)
+        wanted = configured_voices(module).get(language.split("-")[0])
         if wanted is not None:
-            for name, _ in names:
+            for name, _, _ in names:
                 if name.lower() == wanted.lower():
-                    return name
-        own = [name for name, voice_lang in names if same_language(voice_lang, language)]
-        return own[0] if len(own) == 1 else None
+                    return name, False
+        if module_base(module) == "audiocpp":
+            return auto_voice(names, language, voice_type), True
+        own = [v[0] for v in names if same_language(v[1], language)]
+        return (own[0] if len(own) == 1 else None), False
 
     def who(self, lang):
-        """(module, voice) that would speak a text in @lang now"""
+        """(synthesizer, voice, auto) that would speak a text in @lang now"""
         language = speechd_language(lang)
 
         def do(client):
             module = self.route(language)[0] if language else get(client, "OUTPUT_MODULE")
-            voice = self.voice_of(module, language) if module and language else None
-            return module, voice
+            if not module:
+                return None, None, False
+            voice, auto = None, False
+            if language:
+                try:
+                    voice_type = get(client, "VOICE_TYPE")
+                except self.speechd.SSIPCommandError:
+                    voice_type = None
+                voice, auto = self.voice_of(module, language, voice_type)
+            spoken = next((v[1] for v in self.names.get(module, []) if v[0] == voice), None)
+            return (*described(module, voice, spoken), auto)
 
         return self.call(do)
 
@@ -535,8 +604,9 @@ def main():
                 elif cmd == "voice":
                     if not isinstance(msg_id, int):
                         raise ValueError("voice needs an integer id")
-                    module, voice = speaker.who(msg.get("lang"))
-                    send({"event": "voice", "id": msg_id, "module": module, "voice": voice})
+                    synthesizer, voice, auto = speaker.who(msg.get("lang"))
+                    send({"event": "voice", "id": msg_id, "synthesizer": synthesizer,
+                          "voice": voice, "auto": auto})
                 elif cmd == "hello":
                     send({"event": "hello", "version": VERSION, "rate": speaker.rate})
                 else:
