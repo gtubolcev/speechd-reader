@@ -23,11 +23,14 @@ const whole = [
   "Horological Journal, 144 No. 5, 169.",
   "Freeth,T., Jones, A., Steele,J.M. & Bitsakis, Y. Calendars.",
   "Proceedings of Science / Eds. A. K. Tzioumis.",
+  "Белоусов, 2005, с. 47.",
+  "Словарь: в 86 т., т. 2, гл. 5, п. 3.",
 ];
 for (const text of whole)
   assert.deepStrictEqual(sentences(text), [text], JSON.stringify(sentences(text)));
 assert.strictEqual(sentences("He said no. Then he left.").length, 2);
 assert.strictEqual(sentences("Это кит. Он большой.").length, 2);
+assert.strictEqual(sentences("Он шёл 5 ч. Потом встал.").length, 2);
 
 // a long sentence: cut after a comma of its second half
 const long = "слово ".repeat(45).trim() + ", " + "дело ".repeat(45).trim() + ".";
