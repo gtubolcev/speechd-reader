@@ -545,7 +545,43 @@ function articleUnits() {
   const h1 = units.length && firstHeading(units[0].block);
   if (h1)
     units.unshift(...collectUnits(h1));
-  return units.length ? units : null;
+  return units.length ? sideBoxesLater(units) : null;
+}
+
+/*
+ * The box beside the text that @el is in, if any: floated, narrow and more
+ * than a line or two high (a card on the right, a picture with its caption).
+ * Wikipedia's card is one also in a narrow window, where nothing floats.
+ */
+function sideBox(el) {
+  for (; el && el !== document.body; el = el.parentElement) {
+    if (el.classList.contains("infobox"))
+      return el;
+    const float = getComputedStyle(el).float;
+    // not a column of the layout: those are wide or have headings
+    if (float !== "none" && el.offsetHeight >= 100 &&
+        el.offsetWidth <= 0.6 * el.parentElement.clientWidth &&
+        !el.querySelector("h1, h2, h3"))
+      return el;
+  }
+  return null;
+}
+
+/*
+ * A box beside the introduction often comes before it in the document, but
+ * on the screen one starts with the text: read it where the introduction
+ * ends, before the first subheading.
+ */
+function sideBoxesLater(units) {
+  // by the text's element: Wikipedia's headings are inline in a block
+  const heading = (u) => u.parts.find((p) => p.node).node.parentElement.closest("h2, h3, h4, h5, h6");
+  let end = units.findIndex((u) => heading(u) && !sideBox(u.block));
+  if (end < 0)
+    end = units.length;
+  const text = [], beside = [];
+  for (const u of units.slice(0, end))
+    (sideBox(u.block) ? beside : text).push(u);
+  return [...text, ...beside, ...units.slice(end)];
 }
 
 /*
