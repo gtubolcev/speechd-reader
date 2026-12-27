@@ -113,7 +113,22 @@
     "message": "On all sites by itself"
   },
   "popAllSitesTitle": {
-    "message": "Show the ▶ buttons and the panel on every page without opening this window first. Firefox asks for the right to read all sites; the text still goes only to Speech Dispatcher on this computer."
+    "message": "Show the ▶ buttons and the panel on every page without first clicking the extension's icon. Firefox asks for the right to read all sites; the text still goes only to Speech Dispatcher on this computer."
+  },
+  "settingsTitle": {
+    "message": "Settings"
+  },
+  "optFootnotes": {
+    "message": "Footnotes"
+  },
+  "optFootnotesSkip": {
+    "message": "Skip"
+  },
+  "optFootnotesRead": {
+    "message": "Read: “Note 1”, “citation needed”"
+  },
+  "optPages": {
+    "message": "On pages"
   },
   "voiceTitle": {
     "message": "Synthesizer and voice"

@@ -31,6 +31,10 @@
     "default_popup": "popup/popup.html",
     "default_icon": "icons/speaker.svg"
   },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
   "icons": {
     "48": "icons/speaker.svg",
     "96": "icons/speaker.svg"

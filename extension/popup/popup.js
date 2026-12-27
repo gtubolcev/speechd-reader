@@ -101,6 +101,14 @@ $("lang").onchange = async () => {
   await run("set-lang", {lang: $("lang").value});
   showVoice();
 };
+$("options").onclick = async () => {
+  try {
+    await browser.runtime.sendMessage({type: "options"});
+    done();
+  } catch (e) {
+    status(String(e.message || e), true);
+  }
+};
 $("rate").oninput = saveRate;
 $("footnotes").onchange = () => save({footnotes: $("footnotes").checked});
 $("buttons").onchange = () => {

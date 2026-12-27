@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title></title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<h1 data-i18n="settingsTitle"></h1>
+<fieldset>
+  <legend data-i18n="optFootnotes"></legend>
+  <label><input type="radio" name="footnotes" value="skip"> <span data-i18n="optFootnotesSkip"></span></label>
+  <label><input type="radio" name="footnotes" value="read"> <span data-i18n="optFootnotesRead"></span></label>
+</fieldset>
+<fieldset>
+  <legend data-i18n="popSpeed"></legend>
+  <label><input id="rate-default" type="checkbox"> <span data-i18n="popSpeedDefault"></span></label>
+  <div class="speed">
+    <input id="rate" type="range" min="-100" max="100" step="5" data-i18n-label="popSpeed">
+    <span id="rate-value"></span>
+  </div>
+</fieldset>
+<fieldset>
+  <legend data-i18n="optPages"></legend>
+  <label><input id="buttons" type="checkbox"> <span data-i18n="popButtons"></span></label>
+  <label><input id="panel" type="checkbox"> <span data-i18n="popPanel"></span></label>
+  <label><input id="allsites" type="checkbox"> <span data-i18n="popAllSites"></span></label>
+  <p class="hint" data-i18n="popAllSitesTitle"></p>
+</fieldset>
+<p id="status" role="status"></p>
+<script src="options.js"></script>
+</body>
+</html>

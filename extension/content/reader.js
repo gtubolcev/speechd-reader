@@ -1320,6 +1320,7 @@ select { max-width: 9em; padding: 2px; }
 .speed { display: flex; align-items: center; gap: 3px; }
 input[type=range] { width: 80px; margin: 0; }
 .val { min-width: 2.2em; text-align: end; font-variant-numeric: tabular-nums; opacity: .8; }
+.gear { font-size: 16px; line-height: 1.05; }
 .close { border: none; background: none; padding: 2px 5px; opacity: .7; }
 .tip {
   position: absolute; bottom: calc(100% + 4px); width: max-content;
@@ -1412,10 +1413,10 @@ async function tipRefresh() {
 
 /* above the bar, below it at the top of the window, and inside the window */
 function tipPlace() {
-  const {bar, info, tip} = panel.el;
+  const {bar, gear, tip} = panel.el;
   tip.style.left = "0px";
   tip.classList.remove("below");
-  const b = bar.getBoundingClientRect(), i = info.getBoundingClientRect();
+  const b = bar.getBoundingClientRect(), i = gear.getBoundingClientRect();
   const t = tip.getBoundingClientRect();
   if (b.top < t.height + 8)
     tip.classList.add("below");
@@ -1537,9 +1538,14 @@ async function panelShow() {
     tipRefresh();
   });
 
-  el.info = panelButton("ⓘ", "", () => tipShow(), "info");
-  el.info.setAttribute("aria-label", msg("voiceTitle"));
-  el.info.setAttribute("aria-describedby", "tip");
+  // the gear opens the settings; hovering over it tells who speaks
+  el.gear = panelButton("⚙\uFE0E", "", () => {
+    el.gear.blur();           // else the tooltip is back after the window
+    tipHide();
+    browser.runtime.sendMessage({type: "options"}).catch((e) => notice(e.message));
+  }, "gear");
+  el.gear.setAttribute("aria-label", msg("settingsTitle"));
+  el.gear.setAttribute("aria-describedby", "tip");
   el.tip = document.createElement("div");
   el.tip.id = "tip";
   el.tip.className = "tip";
@@ -1547,7 +1553,7 @@ async function panelShow() {
   el.tip.hidden = true;
   for (const [type, fn] of [["mouseenter", tipShow], ["focus", tipShow],
                             ["mouseleave", tipHide], ["blur", tipHide]])
-    el.info.addEventListener(type, fn);
+    el.gear.addEventListener(type, fn);
 
   const speed = document.createElement("span");
   speed.className = "speed";
@@ -1565,7 +1571,7 @@ async function panelShow() {
   speed.append("🐢", el.range, el.val, el.reset);
 
   const close = panelButton("✕", msg("panelClose"), panelHide, "close");
-  bar.append(grip, read, el.pause, el.stopB, pick, page, el.lang, el.info, speed, close, el.tip);
+  bar.append(grip, read, el.pause, el.stopB, pick, page, el.lang, el.gear, speed, close, el.tip);
   root.append(style, bar);
   panel.host = host;
   panel.root = root;
@@ -1758,6 +1764,8 @@ browser.storage.onChanged.addListener((changes) => {
     readFootnotes = !!n.footnotes;
     if (o.buttons !== n.buttons || o.panel !== n.panel)
       applySettings(n);
+    if (o.rate !== n.rate && panel.host)
+      panelRate();
   }
   const p = changes.panelPos && changes.panelPos.newValue;
   if (p && panel.host && Number.isFinite(p.x) && Number.isFinite(p.y))

@@ -147,6 +147,43 @@ browser.storage.onChanged.addListener((changes) => {
     port.postMessage({cmd: "rate", value: currentSettings.rate});
 });
 
+/* one settings window: a second ⚙ brings the first to the front */
+const OPTIONS_PAGE = "options/options.html";
+let optionsOpening = null;   // while a window is being made
+let optionsWindow = null;
+
+async function showOptions() {
+  // also finds the one opened from about:addons, or before the background
+  // page was last suspended
+  for (const view of browser.extension.getViews()) {
+    if (view.location.pathname !== "/" + OPTIONS_PAGE)
+      continue;
+    const tab = await view.browser.tabs.getCurrent();
+    if (tab) {
+      await browser.tabs.update(tab.id, {active: true});
+      await browser.windows.update(tab.windowId, {focused: true});
+      return;
+    }
+  }
+  if (optionsWindow !== null) {       // made, its page not loaded yet
+    try {
+      await browser.windows.update(optionsWindow, {focused: true});
+      return;
+    } catch (e) {
+      optionsWindow = null;           // closed since
+    }
+  }
+  const w = await browser.windows.create({type: "popup", width: 480, height: 520,
+                                          url: browser.runtime.getURL(OPTIONS_PAGE)});
+  optionsWindow = w.id;
+}
+
+function openOptions() {
+  if (!optionsOpening)
+    optionsOpening = showOptions().finally(() => { optionsOpening = null; });
+  return optionsOpening;
+}
+
 browser.runtime.onMessage.addListener((msg, sender) => {
   const tab = sender.tab ? sender.tab.id : null;
   switch (msg && msg.type) {
@@ -206,6 +243,8 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     return Promise.resolve({speakingTab, lastError, paused, you: tab});
   case "voice":
     return askVoice(msg.lang);
+  case "options":
+    return openOptions();
   case "run":         // from the popup
     return runInTab(msg.tab, msg.action, {lang: msg.lang, on: msg.on});
   case "shortcuts":   // the page's script: our keys, to win over accesskeys

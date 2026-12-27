@@ -113,7 +113,22 @@
     "message": "Von selbst auf allen Seiten"
   },
   "popAllSitesTitle": {
-    "message": "Die ▶-Knöpfe und das Feld auf jeder Seite zeigen, ohne vorher dieses Fenster zu öffnen. Firefox fragt nach dem Recht, alle Seiten zu lesen; der Text geht trotzdem nur an den Speech Dispatcher auf diesem Computer."
+    "message": "Die ▶-Knöpfe und das Feld auf jeder Seite zeigen, ohne vorher auf das Symbol der Erweiterung zu klicken. Firefox fragt nach dem Recht, alle Seiten zu lesen; der Text geht trotzdem nur an den Speech Dispatcher auf diesem Computer."
+  },
+  "settingsTitle": {
+    "message": "Einstellungen"
+  },
+  "optFootnotes": {
+    "message": "Fußnoten"
+  },
+  "optFootnotesSkip": {
+    "message": "Überspringen"
+  },
+  "optFootnotesRead": {
+    "message": "Vorlesen: „Anmerkung 1“, „Beleg fehlt“"
+  },
+  "optPages": {
+    "message": "Auf den Seiten"
   },
   "voiceTitle": {
     "message": "Synthesizer und Stimme"
