@@ -28,3 +28,5 @@ Checked and not reproduced:
   is an utterance of its own: numbers without their column names are hard
   to follow; reading a row as one phrase, with header names, is a possible
   improvement. Need the page where the order was wrong. (2026-11-23)
+  Since 2026-12-27 reading mode only names a data table unless the setting
+  says to read tables.

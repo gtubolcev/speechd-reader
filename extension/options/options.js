@@ -46,6 +46,8 @@ function show(settings) {
   const s = Object.assign({rate: null}, settings);
   const notes = s.footnotes === true ? "read" : "skip";
   document.querySelector(`input[name=footnotes][value=${notes}]`).checked = true;
+  $("tables").checked = !!s.tables;
+  $("section-word").checked = !!s.sectionWord;
   const links = s.links === "word" ? "word" : "full";
   document.querySelector(`input[name=links][value=${links}]`).checked = true;
   $("link-limit").checked = !!s.linkLimit;
@@ -70,6 +72,8 @@ for (const radio of document.querySelectorAll("input[name=links]"))
     limitState();
     save({links: radio.value});
   };
+$("tables").onchange = () => save({tables: $("tables").checked});
+$("section-word").onchange = () => save({sectionWord: $("section-word").checked});
 $("link-limit").onchange = saveLimit;
 $("link-max").onchange = saveLimit;
 $("buttons").onchange = () => save({buttons: $("buttons").checked});

@@ -29,11 +29,154 @@ const NOT_ARTICLE = "nav, aside, footer, header, menu, dialog, form, " +
                     "[role='complementary'], [role='search'], [role='dialog']";
 const MAX_SENTENCE = 400;     // longer runs are cut at a space
 const IN_FLIGHT = 2;          // utterances queued in speechd ahead
+const HEADING_PAUSE = 700;    // ms of silence before a heading
 // an utterance: up to this many sentences of one paragraph, with an index
 // mark before each, so the module synthesizes the next sentence while the
 // last one plays and the normalizer sees them together
 const GROUP_SENTENCES = 8;
 const GROUP_CHARS = 1500;
+
+/* ---------- formulas ---------- */
+
+/*
+ * A MathML formula is read as words made from its tree, as one piece. Its
+ * text alone says nothing ("x2"), and often it is hidden from the eye while
+ * a picture or a typeset copy without text is shown (Wikipedia, MathJax,
+ * KaTeX): these are the hiding wrappers.
+ */
+const MATH_WRAPPER = ".mwe-math-mathml-a11y, .mwe-math-mathml-inline, .mwe-math-mathml-display, " +
+                     ".katex-mathml, mjx-assistive-mml, .MJX_Assistive_MathML";
+
+const MATH_WORDS = {
+  ru: {over: " делить на ", sqrt: "корень из ", cbrt: "кубический корень из ",
+       root: ["корень степени ", " из "], sq: " в квадрате", cube: " в кубе", pow: " в степени ",
+       prime: " штрих", sum: "сумма", product: "произведение", integral: "интеграл",
+       from: " от ", to: " до ", vector: "вектор ", bar: " с чертой",
+       "+": "плюс", "−": "минус", "-": "минус", "=": "равно", "±": "плюс-минус",
+       "≠": "не равно", "<": "меньше", ">": "больше", "≤": "меньше или равно",
+       "≥": "больше или равно", "≈": "приблизительно равно", "⋅": "умножить на",
+       "×": "умножить на", "→": "стремится к", "∈": "принадлежит"},
+  uk: {over: " поділити на ", sqrt: "корінь з ", cbrt: "кубічний корінь з ",
+       root: ["корінь степеня ", " з "], sq: " у квадраті", cube: " у кубі", pow: " у степені ",
+       prime: " штрих", sum: "сума", product: "добуток", integral: "інтеграл",
+       from: " від ", to: " до ", vector: "вектор ", bar: " з рискою",
+       "+": "плюс", "−": "мінус", "-": "мінус", "=": "дорівнює", "±": "плюс-мінус",
+       "≠": "не дорівнює", "<": "менше", ">": "більше", "≤": "менше або дорівнює",
+       "≥": "більше або дорівнює", "≈": "приблизно дорівнює", "⋅": "помножити на",
+       "×": "помножити на", "→": "прямує до", "∈": "належить"},
+  en: {over: " over ", sqrt: "square root of ", cbrt: "cube root of ",
+       root: ["root ", " of "], sq: " squared", cube: " cubed", pow: " to the power of ",
+       prime: " prime", sum: "sum", product: "product", integral: "integral",
+       from: " from ", to: " to ", vector: "vector ", bar: " bar",
+       "+": "plus", "−": "minus", "-": "minus", "=": "equals", "±": "plus or minus",
+       "≠": "is not equal to", "<": "is less than", ">": "is greater than",
+       "≤": "is at most", "≥": "is at least", "≈": "is about", "⋅": "times", "×": "times",
+       "→": "tends to", "∈": "in"},
+  de: {over: " durch ", sqrt: "Wurzel aus ", cbrt: "Kubikwurzel aus ",
+       root: ["Wurzel vom Grad ", " aus "], sq: " Quadrat", cube: " hoch 3", pow: " hoch ",
+       prime: " Strich", sum: "Summe", product: "Produkt", integral: "Integral",
+       from: " von ", to: " bis ", vector: "Vektor ", bar: " quer",
+       "+": "plus", "−": "minus", "-": "minus", "=": "gleich", "±": "plus minus",
+       "≠": "ungleich", "<": "kleiner als", ">": "größer als", "≤": "kleiner oder gleich",
+       "≥": "größer oder gleich", "≈": "ungefähr gleich", "⋅": "mal", "×": "mal",
+       "→": "gegen", "∈": "Element von"},
+};
+/* for a language without words: the signs, for the normalizer to read */
+const MATH_SIGNS = {over: " / ", sqrt: "√", cbrt: "∛", root: ["√[", "] "], sq: "²", cube: "³",
+                    pow: "^", prime: "′", sum: "∑", product: "∏", integral: "∫",
+                    from: " ", to: " ", vector: "", bar: ""};
+
+const BIG_OPERATORS = {"∑": "sum", "∏": "product", "∫": "integral"};
+
+/* the pieces of a formula as a phrase: no space inside brackets and before
+ * punctuation */
+function mathJoin(pieces) {
+  return pieces.map((p) => p.trim()).filter((p) => p).join(" ")
+    .replace(/([([{]) /g, "$1").replace(/ ([)\]}.,;:!])/g, "$1");
+}
+
+/* what to say for the MathML element @el with the words @w */
+function mathText(el, w) {
+  const kids = [...el.children];
+  const say = (c) => c ? mathText(c, w) : "";
+  const all = (sep) => sep ? kids.map(say).filter((t) => t).join(sep) : mathJoin(kids.map(say));
+  const raised = (base, exponent) => {
+    if (exponent === "2") return base + w.sq;
+    if (exponent === "3") return base + w.cube;
+    if (/^[′'″]+$/.test(exponent))
+      return base + w.prime.repeat(exponent === "″" ? 2 : exponent.length);
+    return exponent ? base + w.pow + exponent : base;
+  };
+  const bounds = (name, from, to) =>
+    name + (from ? w.from + from : "") + (to ? w.to + to : "") + ",";
+  switch (el.localName) {
+  case "annotation": case "annotation-xml": case "mphantom": case "none": case "mprescripts":
+    return "";
+  case "semantics": case "maction":
+    return say(el.firstElementChild);
+  case "mi": case "mn": case "mtext": case "ms":
+    return el.textContent.trim();
+  case "mo": {
+    const t = el.textContent.trim();
+    if (/^[\u2061-\u2064]*$/.test(t))        // invisible: "apply", "times"
+      return "";
+    return w[t] && typeof w[t] === "string" ? w[t] : t;
+  }
+  case "mfrac": {
+    const [a, b] = [say(kids[0]), say(kids[1])];
+    if (/^\d+$/.test(a) && /^\d+$/.test(b))
+      return `${a}/${b}`;                       // "1/30": a fraction
+    // commas keep a long numerator or denominator together
+    return (a.includes(" ") ? `, ${a},` : a) + w.over + b;
+  }
+  case "msqrt":
+    return w.sqrt + all();
+  case "mroot": {
+    const [base, n] = [say(kids[0]), say(kids[1])];
+    return n === "3" ? w.cbrt + base : w.root[0] + n + w.root[1] + base;
+  }
+  case "msup":
+    return raised(say(kids[0]), say(kids[1]));
+  case "msub":
+    return `${say(kids[0])} ${say(kids[1])}`;
+  case "msubsup": case "munderover": {
+    const base = say(kids[0]), big = BIG_OPERATORS[base];
+    if (big)
+      return bounds(w[big], say(kids[1]), say(kids[2]));
+    return raised(`${base} ${say(kids[1])}`, say(kids[2]));
+  }
+  case "munder": {
+    const base = say(kids[0]), big = BIG_OPERATORS[base];
+    return big ? bounds(w[big], say(kids[1]), "") : `${base}, ${say(kids[1])},`;
+  }
+  case "mover": {
+    const base = say(kids[0]), accent = kids[1] ? kids[1].textContent.trim() : "";
+    if (/^[→⃗⇀]$/.test(accent)) return w.vector + base;
+    if (/^[¯‾―_]$/.test(accent)) return base + w.bar;
+    return base;
+  }
+  case "mtable":
+    return all("; ");
+  case "mtr": case "mlabeledtr":
+    return all(", ");
+  case "mfenced":
+    return mathJoin([el.getAttribute("open") ?? "(", all(", "), el.getAttribute("close") ?? ")"]);
+  }
+  return all();                       // math, mrow, mstyle, mtd and the like
+}
+
+/* the first and the last text of @el that is read; null without any */
+function textEnds(el) {
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let first = null, last = null;
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    if (!t.nodeValue.trim() || t.parentElement.closest("annotation, annotation-xml, " + SKIP))
+      continue;
+    first = first || t;
+    last = t;
+  }
+  return first && [first, last];
+}
 
 /* ---------- the text model ---------- */
 
@@ -146,6 +289,8 @@ function declaredLang(el) {
 
 /* ---------- footnotes and indices ---------- */
 
+let readTables = false;           // settings for the article
+let sectionWord = false;
 let readFootnotes = false;        // a setting of the popup
 
 const NOTE_MARK = ".reference, .footnote, .footnote-ref, [role='doc-noteref'], " +
@@ -225,6 +370,8 @@ function raisedNumber(el, t, block, before) {
   const after = el.nextSibling ? el.nextSibling.textContent : "";
   if (/(^|[\s(«"„-])$/.test(before) && /^[A-Z]/.test(after))
     return null;                                   // an isotope: ²³⁵U
+  if (!negative && /^[\/⁄](\d|$)/.test(after))     // a numerator: <sup>1</sup>/<sub>30</sub>
+    return /\d$/.test(before) ? {text: " " + t} : null;     // "2 1/2"
   if (negative && /\d$/.test(before))
     return {text: [...t].map((c) => SUPERSCRIPT[c] || "").join("")};
   if (!unit && !/(\d|(^|[^\p{L}])[\p{Script=Latin}\p{Script=Greek}]{1,2}|\))$/u.test(before))
@@ -267,6 +414,7 @@ function collectUnits(root, accept, range) {
   const units = [];
   const unseen = new Map();
   const marks = new Map();
+  const formulas = new Set();
   let cur = null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(n) {
@@ -292,18 +440,33 @@ function collectUnits(root, accept, range) {
       continue;
     }
     const parent = n.parentElement;
-    if (!parent || !visible(parent) || screenReaderOnly(parent, unseen) ||
-        (accept && !accept(n)))
+    const math = parent && parent.closest("math");
+    if (math && formulas.has(math))
+      continue;
+    // a formula counts as shown when the place it stands in is
+    const wrapper = math && math.closest(MATH_WRAPPER);
+    const at = wrapper ? wrapper.parentElement : math || parent;
+    if (!at || !visible(at) || screenReaderOnly(at, unseen) || (accept && !accept(n)))
       continue;
     let start = 0, end = n.nodeValue.length;
-    if (range) {
+    if (range && !math) {
       if (n === range.startContainer) start = range.startOffset;
       if (n === range.endContainer) end = range.endOffset;
     }
-    const block = blockOf(n);
+    const block = blockOf(at);
     const before = cur && cur.block === block ?
       cur.parts.slice(-3).map((p) => p.text).join("") : "";
-    const mark = markOf(n, block, before, marks);
+    let mark = null, ends = null;
+    if (math) {
+      formulas.add(math);
+      ends = textEnds(math);
+      const said = ends && mathText(math, MATH_WORDS[wordsLang(at, block)] || MATH_SIGNS);
+      if (!said)
+        continue;
+      mark = {text: said};
+    } else {
+      mark = markOf(n, block, before, marks);
+    }
     if (mark === false)
       continue;
     if (!cur || cur.block !== block) {
@@ -312,7 +475,9 @@ function collectUnits(root, accept, range) {
       cur = {block, parts: [], box: null};
     }
     const text = n.nodeValue.slice(start, end);
-    const [box, item] = boxOf(n, block);
+    // a formula sits where its wrapper does
+    const [box, item] = !math ? boxOf(n, block) :
+                        at === block ? [null, false] : boxOf(wrapper || math, block);
     if (cur.parts.length && box !== cur.box) {
       // items of a menu or a row are phrases of their own; other boxes
       // only need a space between them
@@ -324,8 +489,13 @@ function collectUnits(root, accept, range) {
     }
     cur.box = box;
     cur.item = item;
-    cur.parts.push(mark ? {node: n, start, text: mark.text, len: text.length, note: mark.note}
-                        : {node: n, start, text});
+    if (math)
+      // the words stand for all of the formula, apart from what is beside it
+      cur.parts.push({node: ends[0], lastNode: ends[1], start: 0, len: ends[0].length,
+                      text: ` ${mark.text} `});
+    else
+      cur.parts.push(mark ? {node: n, start, text: mark.text, len: text.length, note: mark.note}
+                          : {node: n, start, text});
   }
   if (cur && !cur.parts.every((p) => !p.text.trim()))
     units.push(cur);
@@ -355,6 +525,9 @@ function domPoint(map, offset) {
   while (i < map.length - 1 && !map[i].part.node)
     i++;
   const {part} = map[i];
+  // a formula or an announced table: its end is in its last text
+  if (part.lastNode && offset - map[i].offset >= part.text.length)
+    return {node: part.lastNode, offset: part.lastNode.length};
   let local = Math.max(offset - map[i].offset, 0);
   if (part.len === undefined)
     local = Math.min(local, part.text.length);
@@ -637,6 +810,8 @@ async function detect(text, loose = false) {
 async function langOf(unit, text) {
   if (langOverride)
     return langOverride;
+  if (unit.lang)
+    return unit.lang;                    // our own words
   const d = declaredLang(unit.block);
   if (d && d.own)
     return d.lang;
@@ -716,6 +891,9 @@ function readabilityUnits() {
   // section, but Readability goes by the class name and drops it
   for (const el of clone.querySelectorAll(".ts-comment-commentedText"))
     el.removeAttribute("class");
+  // nor is a formula hidden from the eye gone: keep it (see MATH_WRAPPER)
+  for (const el of clone.querySelectorAll(MATH_WRAPPER))
+    el.removeAttribute("style");
   let article = null;
   for (const opts of [{nbTopCandidates: 10, charThreshold: 800}, {}]) {
     try {
@@ -749,7 +927,10 @@ function readabilityUnits() {
         return true;
     return false;
   };
-  const units = collectUnits(document.body, (t) => {
+  let units = collectUnits(document.body, (t) => {
+    // "Main article: …", "See also: …" above a section
+    if (t.parentElement.closest(HATNOTE))
+      return false;
     const n = texts.get(t.nodeValue) || 0;
     const parentKept = kept.has(index.get(t.parentElement));
     if (!parentKept && !(n && inArticle(t.parentElement)))
@@ -759,11 +940,131 @@ function readabilityUnits() {
     return true;
   });
   addHeadings(units);
+  units = dropAppendices(units);
   // Readability keeps the title out of the content: read it first
   const h1 = units.length && firstHeading(units[0].block);
   if (h1)
     units.unshift(...collectUnits(h1));
-  return units.length ? sideBoxesLater(units) : null;
+  return units.length ? tablesAndCards(sideBoxesLater(units)) : null;
+}
+
+/* ---------- what the article leaves out ---------- */
+
+/* hatnotes, and on MediaWiki also what is about the article or leads away from
+ * it: maintenance notices, the box of a series, contents */
+const HATNOTE = ".hatnote, .hauptartikel, .mw-parser-output :is(.sieheauch, .rellink, " +
+                ".excerpt-hat, .ambox, .box-Expand_section, .sidebar, .navbox, .toc)";
+/* headings of the lists after the text */
+const APPENDIX = new RegExp("^(примечания|комментарии|источники|сноски|литература|ссылки|" +
+  "см\\. также|примітки|література|посилання|джерела|див\\. також|notes|footnotes|references|" +
+  "citations|bibliography|sources|further reading|external links|see also|" +
+  "einzelnachweise|anmerkungen|literatur|weblinks|quellen|siehe auch)$", "i");
+
+/* the h1…h6 that @unit is, or null */
+function headingOf(unit) {
+  const p = unit.parts.find((p) => p.node);
+  return p ? p.node.parentElement.closest("h1, h2, h3, h4, h5, h6") : null;
+}
+
+/*
+ * Without the notes, literature and links at the end: from the first such
+ * heading after which no other section of its rank follows. A "Sources" in
+ * the middle of a text is read.
+ */
+function dropAppendices(units) {
+  let cut = -1, level = 0;
+  units.forEach((u, i) => {
+    const h = headingOf(u);
+    if (!h)
+      return;
+    const l = Number(h.tagName[1]);
+    const title = unitText(u).text.replace(/\s+/g, " ").trim()
+                             .replace(/^[\d.]+ /, "").replace(/\s*:$/, "");
+    if (APPENDIX.test(title)) {
+      if (cut < 0)
+        cut = i;
+      level = cut === i ? l : Math.min(level, l);
+    } else if (l <= level) {
+      cut = -1;
+      level = 0;
+    }
+  });
+  return cut > 0 ? units.slice(0, cut) : units;
+}
+
+const TABLE_WORD = {ru: "Таблица пропущена", uk: "Таблицю пропущено", en: "Table skipped",
+                    de: "Tabelle übersprungen", fr: "Tableau ignoré", es: "Tabla omitida"};
+const CARD_WORD = {ru: "Карточка", uk: "Картка", en: "Info box", de: "Infobox",
+                   fr: "Infobox", es: "Ficha"};
+const MAX_CELL = 200;      // more text in a cell, on average: the table is layout
+
+/* a table of data, not one that only lays out the page */
+function isDataTable(t) {
+  if (t.closest(".infobox") || /^(presentation|none)$/.test(t.getAttribute("role")))
+    return false;
+  const marked = t.matches(".wikitable, .standard, .sortable, [role='grid'], [role='table']");
+  if (!marked && (t.querySelector("table") ||
+                  !t.querySelector(":scope > caption, :scope > * > tr > th")))
+    return false;
+  const rows = [...t.rows];
+  const cells = rows.reduce((n, r) => n + r.cells.length, 0);
+  return rows.length >= 2 && rows.some((r) => r.cells.length >= 2) &&
+         t.textContent.replace(/\s+/g, " ").length < MAX_CELL * cells;
+}
+
+/* the outermost data table @el is in, or null */
+function dataTableOf(el) {
+  let found = null;
+  for (let t = el.closest("table"); t; t = t.parentElement.closest("table"))
+    if (isDataTable(t))
+      found = t;
+  return found;
+}
+
+/*
+ * A unit of our own words in place of, or before, the element @el; @words by
+ * language, @more follows them. Null when @el has no text to stand on.
+ */
+function announce(el, words, more = "") {
+  const ends = textEnds(el);
+  if (!ends)
+    return null;
+  let lang = wordsLang(el, el);
+  if (!words[lang])
+    lang = "en";
+  return {block: el, lang, parts: [{node: ends[0], lastNode: ends[1], start: 0,
+                                     len: ends[0].length, text: words[lang] + more + "."}]};
+}
+
+/* data tables are only named, unless the setting says to read them; a card
+ * beside the text is named before it is read */
+function tablesAndCards(units) {
+  const out = [];
+  const seen = new Set();
+  for (const u of units) {
+    const table = !readTables && dataTableOf(u.block);
+    if (table) {
+      if (!seen.has(table)) {
+        seen.add(table);
+        const title = table.caption ? collectUnits(table.caption)
+          .map((c) => unitText(c).text).join(" ").replace(/\s+/g, " ").trim()
+          .replace(/[.:]$/, "") : "";
+        const a = announce(table, TABLE_WORD, title && ": " + title);
+        if (a)
+          out.push(Object.assign(a, {skipped: table}));
+      }
+      continue;
+    }
+    const card = u.block.closest(".infobox");
+    if (card && !seen.has(card)) {
+      seen.add(card);
+      const a = announce(card, CARD_WORD);
+      if (a)
+        out.push(a);
+    }
+    out.push(u);
+  }
+  return out;
 }
 
 /*
@@ -876,8 +1177,16 @@ function selectionUnits() {
 function unitsFrom(el) {
   const list = articleUnits() || pageUnits();
   const i = list.findIndex((u) => u.block === el || el.contains(u.block) || u.block.contains(el));
-  if (i >= 0)
+  if (i >= 0) {
+    // asked to read from a table that was only named: read it
+    const table = list[i].skipped;
+    if (table && table.contains(el)) {
+      const cells = collectUnits(table);
+      const k = cells.findIndex((u) => el.contains(u.block) || u.block.contains(el));
+      return [...cells.slice(Math.max(k, 0)), ...list.slice(i + 1)];
+    }
     return list.slice(i);
+  }
   // A block outside the main text (a menu, a side column: opennet.ru's
   // "Пользователю, начинающим"): read it first, then what follows it on
   // the page, not the next paragraph of the article somewhere else.
@@ -905,6 +1214,8 @@ const reader = {
   pageLang: null,               // detected on all the units together
   generation: 0,
   requeue: 0,                   // timer: put lost sentences back
+  rest: 0,                      // timer: the rest before a heading
+  spoke: false,                 // something was sent since the start
   paused: false,
   active: false,
 };
@@ -918,6 +1229,9 @@ function stop(tell = true) {
   reader.generation++;
   reader.active = false;
   reader.paused = false;
+  clearTimeout(reader.rest);
+  reader.rest = 0;
+  reader.spoke = false;
   reader.units = [];
   reader.queue = [];
   reader.sent = [];
@@ -969,9 +1283,14 @@ function takeGroup() {
   return ss;
 }
 
+const SECTION_WORD = {ru: "Раздел", uk: "Розділ", be: "Раздзел", en: "Section",
+                      de: "Abschnitt", fr: "Section", es: "Sección", it: "Sezione",
+                      pt: "Seção", pl: "Rozdział", nl: "Sectie"};
+
 /* keep IN_FLIGHT utterances in speechd */
 async function fill(gen) {
-  while (gen === reader.generation && !reader.paused && reader.sent.length < IN_FLIGHT) {
+  while (gen === reader.generation && !reader.paused && !reader.rest &&
+         reader.sent.length < IN_FLIGHT) {
     if (!reader.queue.length) {
       if (reader.unit >= reader.units.length)
         break;
@@ -980,14 +1299,36 @@ async function fill(gen) {
       const lang = await langOf(unit, text);
       if (gen !== reader.generation)
         return;
-      reader.queue.push(...fitSentences(sentencesOf(unit, lang), unit)
-                        .map((s) => Object.assign(s, {unit})));
+      const ss = fitSentences(sentencesOf(unit, lang), unit)
+                 .map((s) => Object.assign(s, {unit}));
+      const heading = ss.length && headingOf(unit);
+      if (heading) {
+        ss[0].rest = true;
+        const word = SECTION_WORD[(ss[0].lang || "").split(/[-_]/)[0].toLowerCase()];
+        if (sectionWord && word && heading.tagName !== "H1")
+          ss[0].text = `${word}. ${ss[0].text}`;
+      }
+      reader.queue.push(...ss);
       continue;
+    }
+    // a heading: let what sounds end, then be silent for a moment
+    if (reader.queue[0].rest) {
+      if (reader.sent.length)
+        break;                          // the end of it calls fill again
+      reader.queue[0].rest = false;
+      if (reader.spoke) {
+        reader.rest = setTimeout(() => {
+          reader.rest = 0;
+          fill(gen);
+        }, HEADING_PAUSE);
+        break;
+      }
     }
     const ss = takeGroup();
     const id = reader.nextId++;
     // at: the sentence that sounds (the last mark heard)
     reader.sent.push({id, ss, at: 0});
+    reader.spoke = true;
     browser.runtime.sendMessage({type: "speak", id, parts: ss.map((s) => s.text),
                                  lang: ss[0].lang}).catch(() => {});
   }
@@ -1719,6 +2060,8 @@ async function act(msg) {
       // sounding on resume.
       clearTimeout(reader.requeue);
       reader.requeue = 0;
+      clearTimeout(reader.rest);
+      reader.rest = 0;
       reader.queue.unshift(...reader.sent.flatMap((x) => x.ss.slice(x.at)));
       reader.sent = [];
     }
@@ -1835,6 +2178,9 @@ function textSettings(s = {}) {
   readFootnotes = !!s.footnotes;
   linkWord = s.links === "word";
   linkMax = s.linkLimit && s.linkMax > 0 ? s.linkMax : 0;
+  readTables = !!s.tables;
+  sectionWord = !!s.sectionWord;
+  hover.blocks = null;              // the article may be another now
 }
 const settingsLoaded = browser.storage.local.get("settings").then((r) => {
   textSettings(r.settings);

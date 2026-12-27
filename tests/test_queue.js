@@ -18,10 +18,10 @@ function slice(from, to) {
   return lines.slice(a, b).join("\n") + "\n";
 }
 const code =
-  lines.filter((l) => /^const (IN_FLIGHT|GROUP_SENTENCES|GROUP_CHARS) /.test(l)).join("\n") +
+  lines.filter((l) => /^const (IN_FLIGHT|GROUP_SENTENCES|GROUP_CHARS|HEADING_PAUSE) /.test(l)).join("\n") +
   "\n" + slice("const reader = {", "/* ---------- a small notice");
 
-function make() {
+function make(settings = {}) {
   const sent = [], notices = [];
   const browser = {
     runtime: {sendMessage: (m) => { sent.push(m); return Promise.resolve(); }},
@@ -35,6 +35,9 @@ function make() {
     document: {createRange: () => ({selectNodeContents() {}})},
     window: {innerHeight: 1000},
     detect: async () => "en", siteCorrections: {},
+    // a unit with a tag name is a heading
+    headingOf: (u) => u.tagName ? u : null,
+    sectionWord: !!settings.sectionWord,
     unitText: (u) => ({text: u.join(" ")}),
     langOf: async () => "en",
     fitSentences: (ss) => ss,
@@ -108,6 +111,36 @@ async function main() {
     const t = make();
     await t.start([Array.from({length: 10}, (_, i) => "S" + i + ".")]);
     assert.deepStrictEqual(speaks(t).map((m) => m.parts.length), [8, 2]);
+  }
+  // a heading waits for what sounds to end, then for a rest
+  {
+    const t = make();
+    await t.start([["A1."], Object.assign(["H."], {tagName: "H2"}), ["B1."]]);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts), [["A1."]]);
+    t.onEvent({event: "end", id: 1});
+    await tick();
+    assert.strictEqual(speaks(t).length, 1);
+    await tick(800);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(1), [["H."], ["B1."]]);
+    // no rest before the heading the reading starts with, none after a stop
+    const u = make();
+    await u.start([Object.assign(["H."], {tagName: "H2"}), ["B1."]]);
+    assert.strictEqual(speaks(u).length, 2);
+    const v = make();
+    await v.start([["A1."], Object.assign(["H."], {tagName: "H2"})]);
+    v.onEvent({event: "end", id: 1});
+    v.stop();
+    await tick(800);
+    assert.strictEqual(speaks(v).length, 1);
+  }
+  // "Section" before a heading, not before the title
+  {
+    const t = make({sectionWord: true});
+    await t.start([Object.assign(["Title"], {tagName: "H1"}), Object.assign(["H."], {tagName: "H2"})]);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts), [["Title"]]);
+    t.onEvent({event: "end", id: 1});
+    await tick(800);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(1), [["Section. H."]]);
   }
   console.log("ok queue");
 }

@@ -18,6 +18,21 @@ On sites where Readability is known to take the wrong part, a rule in
 `reader.js` (`PROFILES`) says what to read: on opennet.ru the title, the news
 and the texts of the comments, without their headers.
 
+In the main text:
+
+- hatnotes ("Main article: …") and the trailing notes, references and links
+  are left out, on wikis also maintenance notices, series sidebars and
+  navigation boxes;
+- a data table is only named ("table skipped", with its caption), unless the
+  setting says to read tables; ▶ beside it reads it. A Wikipedia card is
+  named before it is read;
+- before a heading there is a short silence, and a setting adds the word
+  "Section";
+- MathML formulas (also those hidden behind a picture or MathJax/KaTeX
+  output) are read as words.
+
+"Read the whole page" and reading a selection leave nothing out.
+
 The language of each block: its own `lang` attribute, else the browser's
 language detection (the page's `<html lang>` is often just the site's
 template), else the page language. It can be fixed by hand in the popup.
@@ -34,7 +49,7 @@ Controls: a floating reading panel on the page (on by default; it keeps
 its place across tabs, and its stop and pause act on whichever tab speaks),
 ▶ buttons next to paragraphs, the toolbar popup and the context menu.
 The ⚙ button on the panel and in the popup opens the settings window
-(footnotes, addresses in the text, speed, ▶ buttons, panel, all sites). The synthesizer and voice in
+(footnotes, tables, headings, addresses in the text, speed, ▶ buttons, panel, all sites). The synthesizer and voice in
 use: hovering over ⚙ on the panel, and a line in the popup. Speech Dispatcher cannot tell the voice, so it is taken from the
 module's `…Voice "lang" "name"` settings, or for audiocpp without such a
 setting from the rule it picks by.
