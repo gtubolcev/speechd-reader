@@ -664,6 +664,10 @@ function readabilityUnits() {
     x = a.nextNode();
     y = b.nextNode();
   }
+  // Wikipedia's text with a tooltip (dates in the old style) is no comment
+  // section, but Readability goes by the class name and drops it
+  for (const el of clone.querySelectorAll(".ts-comment-commentedText"))
+    el.removeAttribute("class");
   let article = null;
   for (const opts of [{nbTopCandidates: 10, charThreshold: 800}, {}]) {
     try {
