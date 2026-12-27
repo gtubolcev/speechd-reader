@@ -24,6 +24,10 @@ const SKIP = "script, style, noscript, template, textarea, select, option, butto
              "svg, canvas, video, audio, iframe, object, embed, rt, rp, " +
              "[aria-hidden='true'], [hidden], .speechd-reader-ui, " +
              ".mw-editsection";     // Wikipedia's "[edit]" beside each heading
+// a phonetic transcription (Wikipedia, Wiktionary): no voice can read it
+const TRANSCRIPTION = ".IPA, [lang*='fonipa']";
+// "↘516": rose or fell since the last count; espeak names the arrow aloud
+const TREND_ARROW = /[↗↘](?=\s*(\d|$))|(?<=\d\s*)[↗↘]/g;
 const NOT_ARTICLE = "nav, aside, footer, header, menu, dialog, form, " +
                     "[role='navigation'], [role='banner'], [role='contentinfo'], " +
                     "[role='complementary'], [role='search'], [role='dialog']";
@@ -456,7 +460,7 @@ function collectUnits(root, accept, range) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(n) {
       if (n.nodeType === Node.ELEMENT_NODE) {
-        if (n.matches(SKIP))
+        if (n.matches(SKIP) || n.matches(TRANSCRIPTION))
           return NodeFilter.FILTER_REJECT;
         if (n.tagName === "BR")
           return NodeFilter.FILTER_ACCEPT;
@@ -514,7 +518,8 @@ function collectUnits(root, accept, range) {
         units.push(cur);
       cur = {block, parts: [], box: null};
     }
-    const text = n.nodeValue.slice(start, end);
+    // a space in the arrow's place keeps the offsets
+    const text = n.nodeValue.slice(start, end).replace(TREND_ARROW, " ");
     // a formula sits where its wrapper does
     const [box, item] = !math ? boxOf(n, block) :
                         at === block ? [null, false] : boxOf(wrapper || math, block);

@@ -33,7 +33,9 @@ In the main text:
   signs without a word (sets, logic), is only named ("formula skipped").
 
 "Read the whole page" and reading a selection leave none of the text out; the
-limit on formulas holds there too.
+limit on formulas holds there too, and so do the next two omissions: phonetic
+transcriptions (IPA, as Wikipedia marks them) and the arrows ↗↘ beside a
+number are never read.
 
 The language of each block: its own `lang` attribute, else the browser's
 language detection (the page's `<html lang>` is often just the site's
