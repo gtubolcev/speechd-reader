@@ -67,6 +67,7 @@ async function fillLanguages() {
 
 async function loadSettings() {
   const {settings = {rate: null}} = await browser.storage.local.get("settings");
+  $("footnotes").checked = settings.footnotes === true;
   $("buttons").checked = settings.buttons !== false;
   $("panel").checked = settings.panel !== false;
   $("allsites").checked = await browser.permissions.contains(ALL_SITES);
@@ -101,6 +102,7 @@ $("lang").onchange = async () => {
   showVoice();
 };
 $("rate").oninput = saveRate;
+$("footnotes").onchange = () => save({footnotes: $("footnotes").checked});
 $("buttons").onchange = () => {
   save({buttons: $("buttons").checked});
   run("buttons", {on: $("buttons").checked});

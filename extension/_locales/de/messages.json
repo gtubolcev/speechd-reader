@@ -88,6 +88,9 @@
   "popSpeedDefault": {
     "message": "Tempo aus den Spracheinstellungen"
   },
+  "popFootnotes": {
+    "message": "Fußnoten vorlesen"
+  },
   "popButtons": {
     "message": "▶-Knopf neben Absätzen"
   },

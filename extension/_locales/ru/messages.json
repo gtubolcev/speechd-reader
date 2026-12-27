@@ -88,6 +88,9 @@
   "popSpeedDefault": {
     "message": "Скорость из настроек речи"
   },
+  "popFootnotes": {
+    "message": "Читать сноски"
+  },
   "popButtons": {
     "message": "Кнопка ▶ у абзацев"
   },

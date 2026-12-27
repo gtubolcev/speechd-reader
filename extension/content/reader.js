@@ -21,7 +21,7 @@ if (typeof window.__speechdReader === "object")
   return;
 
 const SKIP = "script, style, noscript, template, textarea, select, option, button, input, " +
-             "svg, canvas, video, audio, iframe, object, embed, sup, rt, rp, " +
+             "svg, canvas, video, audio, iframe, object, embed, rt, rp, " +
              "[aria-hidden='true'], [hidden], .speechd-reader-ui, " +
              ".mw-editsection";     // Wikipedia's "[edit]" beside each heading
 const NOT_ARTICLE = "nav, aside, footer, header, menu, dialog, form, " +
@@ -144,6 +144,121 @@ function declaredLang(el) {
   return {lang, own: holder !== document.documentElement};
 }
 
+/* ---------- footnotes and indices ---------- */
+
+let readFootnotes = false;        // a setting of the popup
+
+const NOTE_MARK = ".reference, .footnote, .footnote-ref, [role='doc-noteref'], " +
+                  "[epub\\:type~='noteref']";
+const MAX_RAISED = 60;            // a longer box is not a mark
+
+/* the superscript or subscript box of a text node: the tag or the style */
+function raisedBox(node) {
+  for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+    const v = el.tagName === "SUP" ? "super" : el.tagName === "SUB" ? "sub" :
+              getComputedStyle(el).verticalAlign;
+    if (v === "super" || v === "sub")
+      return el.textContent.length <= MAX_RAISED ? [el, v] : null;
+    if (isBlock(el))
+      break;
+  }
+  return null;
+}
+
+/* marked as a footnote: by class, by a link within the page, by brackets */
+function isNote(el, t) {
+  const link = el.closest("a[href*='#']");
+  return el.matches(NOTE_MARK) || el.querySelector("a[href*='#']") !== null ||
+         (link !== null && link.textContent.trim() === t) ||
+         /^\[[^\]]*\]([\s,]*\[[^\]]*\])*(\s*:[\s\d–—-]+)?$/.test(t) || /^[*†‡§]+$/.test(t);
+}
+
+/* the language of the words the extension adds itself; "" for "no words" */
+function wordsLang(el, block) {
+  const declared = ((declaredLang(el) || {}).lang || "").slice(0, 2).toLowerCase();
+  if (/\p{Script=Cyrillic}/u.test(block.textContent))
+    return declared === "uk" ? "uk" : ["", "ru", "en", "de", "fr"].includes(declared) ? "ru" : "";
+  return declared || "en";
+}
+
+const NOTE_WORD = {ru: "Сноска", uk: "Виноска", en: "Note", de: "Anmerkung",
+                   fr: "Note", es: "Nota", it: "Nota", pt: "Nota"};
+
+/* "[1][2]" -> " (Сноска 1) (Сноска 2)"; with a capital letter, so that the
+ * sentence before ends where it did */
+function spokenNote(t, lang) {
+  const word = NOTE_WORD[lang] || "";
+  return (t.match(/\[[^\]]*\]/g) || [t]).map((group) => {
+    const inner = group.replace(/^\[|\]$/g, "").trim();
+    if (!inner || /^[*†‡§]+$/.test(inner))
+      return ` (${word || inner})`;
+    if (word && /^([\d\s,–—-]+|\p{L})$/u.test(inner))
+      return ` (${word} ${inner})`;
+    return ` (${inner[0].toUpperCase()}${inner.slice(1)})`;
+  }).join("");
+}
+
+const POWER_WORDS = {
+  ru: [" в квадрате", " в кубе", " в степени ", "минус "],
+  uk: [" у квадраті", " у кубі", " у степені ", "мінус "],
+  en: [" squared", " cubed", " to the power of ", "minus "],
+  de: [" hoch 2", " hoch 3", " hoch ", "minus "],
+};
+const SUPERSCRIPT = {"0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵",
+                     "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻", "−": "⁻", "–": "⁻"};
+
+/*
+ * What a raised number is, told by what stands before and after it, and how
+ * to send it: {note: true} for a footnote, {text} for a changed spelling,
+ * null to leave it. The normalizer reads "м²" and "10⁻³", but takes "10⁶"
+ * for 106: other powers are written in words.
+ */
+function raisedNumber(el, t, block, before) {
+  if (!/^([+\-−–]?\s?(\d{1,4}|n([+\-−–]\d)?)|\d?[+\-−–])$/.test(t))
+    return null;                                   // letters: 1st, XIXe
+  if (/[+\-−–]$/.test(t))
+    return null;                                   // the charge of an ion
+  const negative = /^[\-−–]/.test(t);
+  const unit = /(^|[\s\d/·(])(мм|см|дм|м|км|с|mm|cm|dm|m|km|ft|in|s)$/.test(before);
+  if (unit && (t === "2" || t === "3"))
+    return {text: SUPERSCRIPT[t]};
+  const after = el.nextSibling ? el.nextSibling.textContent : "";
+  if (/(^|[\s(«"„-])$/.test(before) && /^[A-Z]/.test(after))
+    return null;                                   // an isotope: ²³⁵U
+  if (negative && /\d$/.test(before))
+    return {text: [...t].map((c) => SUPERSCRIPT[c] || "").join("")};
+  if (!unit && !/(\d|(^|[^\p{L}])[\p{Script=Latin}\p{Script=Greek}]{1,2}|\))$/u.test(before))
+    return {note: true};                           // a number after a word
+  const words = POWER_WORDS[wordsLang(el, block)];
+  if (!words)
+    return {text: "^" + t};
+  if (t === "2" || t === "3")
+    return {text: words[t - 2]};
+  return {text: words[2] + (negative ? words[3] + t.slice(1).trim() : t.replace("+", ""))};
+}
+
+/*
+ * A text node of a raised box: {text, note} to send instead of it, false to
+ * leave it out, null to send it as it is. @marks remembers each box: its
+ * whole new text goes to its first node.
+ */
+function markOf(node, block, before, marks) {
+  const raised = raisedBox(node);
+  if (!raised || raised[1] !== "super")            // "H2O" is read right
+    return null;
+  const [el] = raised;
+  let mark = marks.get(el);
+  if (mark === undefined) {
+    const t = el.textContent.trim();
+    mark = !t ? null : isNote(el, t) ? {note: true} : raisedNumber(el, t, block, before);
+    if (mark && mark.note)
+      mark = readFootnotes ? {note: true, text: spokenNote(t, wordsLang(el, block))} : false;
+    marks.set(el, mark);
+    return mark;
+  }
+  return mark && {note: mark.note, text: ""};
+}
+
 /*
  * Units: runs of text nodes sharing their nearest block element, in
  * document order. @accept(textNode) filters nodes; @range clips to a range.
@@ -151,6 +266,7 @@ function declaredLang(el) {
 function collectUnits(root, accept, range) {
   const units = [];
   const unseen = new Map();
+  const marks = new Map();
   let cur = null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(n) {
@@ -185,6 +301,11 @@ function collectUnits(root, accept, range) {
       if (n === range.endContainer) end = range.endOffset;
     }
     const block = blockOf(n);
+    const before = cur && cur.block === block ?
+      cur.parts.slice(-3).map((p) => p.text).join("") : "";
+    const mark = markOf(n, block, before, marks);
+    if (mark === false)
+      continue;
     if (!cur || cur.block !== block) {
       if (cur && !cur.parts.every((p) => !p.text.trim()))
         units.push(cur);
@@ -203,7 +324,8 @@ function collectUnits(root, accept, range) {
     }
     cur.box = box;
     cur.item = item;
-    cur.parts.push({node: n, start, text});
+    cur.parts.push(mark ? {node: n, start, text: mark.text, len: text.length, note: mark.note}
+                        : {node: n, start, text});
   }
   if (cur && !cur.parts.every((p) => !p.text.trim()))
     units.push(cur);
@@ -233,7 +355,11 @@ function domPoint(map, offset) {
   while (i < map.length - 1 && !map[i].part.node)
     i++;
   const {part} = map[i];
-  const local = Math.min(Math.max(offset - map[i].offset, 0), part.text.length);
+  let local = Math.max(offset - map[i].offset, 0);
+  if (part.len === undefined)
+    local = Math.min(local, part.text.length);
+  else                              // sent as another text than the page has
+    local = local >= part.text.length ? part.len : Math.min(local, part.len);
   return {node: part.node, offset: part.start + local};
 }
 
@@ -296,19 +422,31 @@ function sentencesOf(unit, lang) {
   } catch (e) {
     seg = new Intl.Segmenter(undefined, {granularity: "sentence"});
   }
+  const notes = map.filter((m) => m.part.note && m.part.text)
+                   .map((m) => [m.offset, m.offset + m.part.text.length]);
+  let done = 0;
   for (const s of seg.segment(text)) {
+    let from = Math.max(s.index, done);
+    const to = s.index + s.segment.length;
+    // a footnote that opens a segment belongs to the sentence before
+    for (const [a, b] of notes)
+      if (spans.length && b > from && a < to && !text.slice(from, Math.max(a, from)).trim())
+        from = done = spans[spans.length - 1][1] = b;
+    const segment = text.slice(from, to);
+    if (!segment.trim())
+      continue;
     // citation marks like "[12]" are not sentences of their own
     // nor are breaks after initials and short abbreviations ("A. Writer", "Dr. No", "т. е.")
-    const prev = spans.length ? text.slice(spans[spans.length - 1][0], s.index) : "";
+    const prev = spans.length ? text.slice(spans[spans.length - 1][0], from) : "";
     // nor a day or ordinal number before a month or a lower-case word ("Am 12. Januar")
-    if (spans.length && (/^\s*\[\d+\]\s*$/.test(s.segment) ||
-        ABBREVIATION.test(prev) || /^\s*&/.test(s.segment) ||
-        (BEFORE_NUMBER.test(prev) && /^\s*\d/.test(s.segment)) ||
-        (/(^|\s)\d{1,2}\.\s*$/.test(prev) && ORDINAL_NEXT.test(s.segment)))) {
-      spans[spans.length - 1][1] = s.index + s.segment.length;
+    if (spans.length && (/^\s*\[\d+\]\s*$/.test(segment) ||
+        ABBREVIATION.test(prev) || /^\s*&/.test(segment) ||
+        (BEFORE_NUMBER.test(prev) && /^\s*\d/.test(segment)) ||
+        (/(^|\s)\d{1,2}\.\s*$/.test(prev) && ORDINAL_NEXT.test(segment)))) {
+      spans[spans.length - 1][1] = to;
       continue;
     }
-    cutLong(text, s.index, s.index + s.segment.length, spans);
+    cutLong(text, from, to, spans);
   }
   const out = [];
   for (let [a, b] of spans) {
@@ -1462,6 +1600,7 @@ function panelHide() {
 /* ---------- messages ---------- */
 
 async function act(msg) {
+  await settingsLoaded;
   switch (msg.action) {
   case "auto":
     return start(selectionUnits() || articleUnits() || pageUnits());
@@ -1609,11 +1748,14 @@ function applySettings(s = {}) {
   if (s.buttons !== false) hoverStart(); else hoverStop();
   if (s.panel !== false) panelShow(); else panelHide();
 }
-browser.storage.local.get("settings").then((r) => applySettings(r.settings))
-  .catch(() => applySettings());
+const settingsLoaded = browser.storage.local.get("settings").then((r) => {
+  readFootnotes = !!(r.settings && r.settings.footnotes);
+  applySettings(r.settings);
+}).catch(() => applySettings());
 browser.storage.onChanged.addListener((changes) => {
   if (changes.settings) {
     const o = changes.settings.oldValue || {}, n = changes.settings.newValue || {};
+    readFootnotes = !!n.footnotes;
     if (o.buttons !== n.buttons || o.panel !== n.panel)
       applySettings(n);
   }
