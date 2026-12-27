@@ -1654,9 +1654,6 @@ async function act(msg) {
     panelUpdate();
     tipRefresh();
     return {ok: true};
-  case "buttons":
-    if (msg.on) hoverStart(); else hoverStop();
-    return {ok: true};
   case "panel":
     await panelShow();
     return {ok: true};

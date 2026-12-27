@@ -36,7 +36,7 @@ module's `…Voice "lang" "name"` settings, or for audiocpp without such a
 setting from the rule it picks by.
 Without extra rights the extension enters a page only after a user action
 (opening the popup, a menu item, a shortcut). "On all sites by itself" in
-the popup asks Firefox for the optional right to read all sites; then the
+the settings asks Firefox for the optional right to read all sites; then the
 panel and the buttons appear on every page by themselves. The text still
 goes only to Speech Dispatcher on this computer.
 

@@ -67,15 +67,11 @@ async function fillLanguages() {
 
 async function loadSettings() {
   const {settings = {rate: null}} = await browser.storage.local.get("settings");
-  $("footnotes").checked = settings.footnotes === true;
-  $("buttons").checked = settings.buttons !== false;
-  $("panel").checked = settings.panel !== false;
-  $("allsites").checked = await browser.permissions.contains(ALL_SITES);
   $("rate-default").checked = settings.rate === null;
   $("rate").value = settings.rate === null ? 0 : settings.rate;
   $("rate").disabled = settings.rate === null;
   $("rate-value").textContent = settings.rate === null ? "" : settings.rate;
-  syncPin();
+  showPin(settings.panel !== false);
 }
 
 async function save(change) {
@@ -110,35 +106,19 @@ $("options").onclick = async () => {
   }
 };
 $("rate").oninput = saveRate;
-$("footnotes").onchange = () => save({footnotes: $("footnotes").checked});
-$("buttons").onchange = () => {
-  save({buttons: $("buttons").checked});
-  run("buttons", {on: $("buttons").checked});
-};
-// 📌 and the checkbox are one switch: 📌 is pressed while the panel is on
-function syncPin() {
-  $("pin").setAttribute("aria-pressed", String($("panel").checked));
-}
-$("panel").onchange = () => {
-  save({panel: $("panel").checked});
-  syncPin();
-  return run($("panel").checked ? "panel" : "panel-hide");
-};
-// the request must come straight from the click: no await before it
-const ALL_SITES = {origins: ["<all_urls>"]};
-$("allsites").onchange = () => {
-  const want = $("allsites").checked;
-  (want ? browser.permissions.request(ALL_SITES) : browser.permissions.remove(ALL_SITES))
-    .then(async () => { $("allsites").checked = await browser.permissions.contains(ALL_SITES); })
-    .catch((e) => { $("allsites").checked = !want; status(String(e.message || e), true); });
-};
 $("rate-default").onchange = saveRate;
 // the popup closes when it loses the focus: 📌 keeps its controls in the
 // page, and takes them away again when they are there
+let panelOn = true;
+function showPin(on) {
+  panelOn = on;
+  $("pin").setAttribute("aria-pressed", String(on));
+}
 $("pin").onclick = async () => {
-  $("panel").checked = !$("panel").checked;
-  const r = await $("panel").onchange();
-  if ($("panel").checked && r && r.ok) done();
+  showPin(!panelOn);
+  save({panel: panelOn});
+  const r = await run(panelOn ? "panel" : "panel-hide");
+  if (panelOn && r && r.ok) done();
 };
 
 (async () => {

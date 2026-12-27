@@ -246,7 +246,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   case "options":
     return openOptions();
   case "run":         // from the popup
-    return runInTab(msg.tab, msg.action, {lang: msg.lang, on: msg.on});
+    return runInTab(msg.tab, msg.action, {lang: msg.lang});
   case "shortcuts":   // the page's script: our keys, to win over accesskeys
     return browser.commands.getAll().then((all) =>
       all.filter((c) => c.shortcut).map((c) => ({name: c.name, shortcut: c.shortcut})));

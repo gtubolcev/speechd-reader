@@ -88,9 +88,6 @@
   "popSpeedDefault": {
     "message": "Speed from the speech settings"
   },
-  "popFootnotes": {
-    "message": "Read footnotes"
-  },
   "popButtons": {
     "message": "▶ button next to paragraphs"
   },
