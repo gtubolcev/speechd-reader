@@ -13,7 +13,7 @@ assert(a >= 0 && b > a);
 const max = /^const MAX_SENTENCE = (\d+)/m.exec(src)[1];
 const sentences = new Function("unitText", "rangeOf", `const MAX_SENTENCE = ${max};` +
   src.slice(a, b) + "return (text) => sentencesOf(text, 'ru').map((s) => s.text);")(
-  (text) => ({text, map: null}), () => ({}));
+  (text) => ({text, map: []}), () => ({}));
 
 const whole = [
   "Название (др.-греч. Μηχανισμός των Αντικυθήρων) — устройство.",
