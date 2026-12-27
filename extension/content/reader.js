@@ -52,6 +52,7 @@ const MATH_WORDS = {
        root: ["корень степени ", " из "], sq: " в квадрате", cube: " в кубе", pow: " в степени ",
        prime: " штрих", sum: "сумма", product: "произведение", integral: "интеграл",
        from: " от ", to: " до ", vector: "вектор ", bar: " с чертой",
+       skipped: "формула пропущена",
        "+": "плюс", "−": "минус", "-": "минус", "=": "равно", "±": "плюс-минус",
        "≠": "не равно", "<": "меньше", ">": "больше", "≤": "меньше или равно",
        "≥": "больше или равно", "≈": "приблизительно равно", "⋅": "умножить на",
@@ -60,6 +61,7 @@ const MATH_WORDS = {
        root: ["корінь степеня ", " з "], sq: " у квадраті", cube: " у кубі", pow: " у степені ",
        prime: " штрих", sum: "сума", product: "добуток", integral: "інтеграл",
        from: " від ", to: " до ", vector: "вектор ", bar: " з рискою",
+       skipped: "формулу пропущено",
        "+": "плюс", "−": "мінус", "-": "мінус", "=": "дорівнює", "±": "плюс-мінус",
        "≠": "не дорівнює", "<": "менше", ">": "більше", "≤": "менше або дорівнює",
        "≥": "більше або дорівнює", "≈": "приблизно дорівнює", "⋅": "помножити на",
@@ -68,6 +70,7 @@ const MATH_WORDS = {
        root: ["root ", " of "], sq: " squared", cube: " cubed", pow: " to the power of ",
        prime: " prime", sum: "sum", product: "product", integral: "integral",
        from: " from ", to: " to ", vector: "vector ", bar: " bar",
+       skipped: "formula skipped",
        "+": "plus", "−": "minus", "-": "minus", "=": "equals", "±": "plus or minus",
        "≠": "is not equal to", "<": "is less than", ">": "is greater than",
        "≤": "is at most", "≥": "is at least", "≈": "is about", "⋅": "times", "×": "times",
@@ -76,6 +79,7 @@ const MATH_WORDS = {
        root: ["Wurzel vom Grad ", " aus "], sq: " Quadrat", cube: " hoch 3", pow: " hoch ",
        prime: " Strich", sum: "Summe", product: "Produkt", integral: "Integral",
        from: " von ", to: " bis ", vector: "Vektor ", bar: " quer",
+       skipped: "Formel übersprungen",
        "+": "plus", "−": "minus", "-": "minus", "=": "gleich", "±": "plus minus",
        "≠": "ungleich", "<": "kleiner als", ">": "größer als", "≤": "kleiner oder gleich",
        "≥": "größer oder gleich", "≈": "ungefähr gleich", "⋅": "mal", "×": "mal",
@@ -84,9 +88,42 @@ const MATH_WORDS = {
 /* for a language without words: the signs, for the normalizer to read */
 const MATH_SIGNS = {over: " / ", sqrt: "√", cbrt: "∛", root: ["√[", "] "], sq: "²", cube: "³",
                     pow: "^", prime: "′", sum: "∑", product: "∏", integral: "∫",
-                    from: " ", to: " ", vector: "", bar: ""};
+                    from: " ", to: " ", vector: "", bar: "", skipped: "…"};
 
 const BIG_OPERATORS = {"∑": "sum", "∏": "product", "∫": "integral"};
+
+/* Past some size a formula cannot be followed by ear, and a sign without a
+ * word would be dropped and change the meaning: such a formula is only named */
+const MATH_MAX_SYMBOLS = 25;    // letters, numbers and operators
+const MATH_MAX_STACKED = 2;     // fractions, roots, tables inside one another
+const MATH_MAX_ROWS = 2;        // of a matrix or a system
+const UNSAID_SIGNS = /[⊂⊃⊄⊅⊆⊇∖∅∀∃∄∋¬∧∨⊕⊗∘∇∮∬∭∝≡≅∼↦⇔←↔⊥∥⌊⌋⌈⌉]/;
+
+function tooComplex(math) {
+  let symbols = 0;
+  for (const el of math.querySelectorAll("mi, mn, mo, mtext")) {
+    if (el.closest("annotation-xml, mphantom"))
+      continue;
+    const t = el.textContent.trim();
+    if (UNSAID_SIGNS.test(t))
+      return true;
+    if (!/^[\u2061-\u2064()\[\]{}|,.;:]*$/.test(t))
+      symbols++;
+  }
+  const rows = (table) => table.querySelectorAll(":scope > mtr, :scope > mlabeledtr").length;
+  if (symbols > MATH_MAX_SYMBOLS ||
+      [...math.querySelectorAll("mtable")].some((t) => rows(t) > MATH_MAX_ROWS))
+    return true;
+  // a table of one row only aligns: it is no floor of its own
+  const stacks = (el) => el.matches("mfrac, msqrt, mroot") ||
+                         el.localName === "mtable" && rows(el) > 1;
+  return [...math.querySelectorAll("mfrac, msqrt, mroot, mtable")].some((el) => {
+    let depth = 0;
+    for (let a = el; a && a !== math; a = a.parentElement)
+      depth += stacks(a) ? 1 : 0;
+    return depth > MATH_MAX_STACKED;
+  });
+}
 
 /* the pieces of a formula as a phrase: no space inside brackets and before
  * punctuation */
@@ -460,7 +497,10 @@ function collectUnits(root, accept, range) {
     if (math) {
       formulas.add(math);
       ends = textEnds(math);
-      const said = ends && mathText(math, MATH_WORDS[wordsLang(at, block)] || MATH_SIGNS);
+      const words = MATH_WORDS[wordsLang(at, block)] || MATH_SIGNS;
+      // the commas around a long numerator are no use at the formula's ends
+      const said = ends && (tooComplex(math) ? words.skipped :
+                            mathText(math, words).replace(/^[, ]+|[, ]+$/g, ""));
       if (!said)
         continue;
       mark = {text: said};

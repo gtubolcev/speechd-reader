@@ -153,7 +153,10 @@ because their structure differs; long listening to the voice was tiring.
 
 From the list of the Commons guide, reading mode also leaves out maintenance
 notices, series sidebars, navigation boxes and contents. Unlike the guide it
-reads formulas.
+reads formulas, up to a size: more than 25 symbols, more than two floors of
+fractions and roots, a matrix of more than two rows, or a sign without a word,
+and it only says "formula skipped" (user's decision 2026-12-27; the limits are
+a first guess, to be tuned by ear).
 
 ## Left for later
 

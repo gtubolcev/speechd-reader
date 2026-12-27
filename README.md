@@ -29,9 +29,11 @@ In the main text:
 - before a heading there is a short silence, and a setting adds the word
   "Section";
 - MathML formulas (also those hidden behind a picture or MathJax/KaTeX
-  output) are read as words.
+  output) are read as words; one that is too big to follow by ear, or has
+  signs without a word (sets, logic), is only named ("formula skipped").
 
-"Read the whole page" and reading a selection leave nothing out.
+"Read the whole page" and reading a selection leave none of the text out; the
+limit on formulas holds there too.
 
 The language of each block: its own `lang` attribute, else the browser's
 language detection (the page's `<html lang>` is often just the site's
