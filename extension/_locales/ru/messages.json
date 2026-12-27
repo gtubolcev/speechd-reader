@@ -124,6 +124,21 @@
   "optFootnotesRead": {
     "message": "Читать: «Сноска 1», «Нужен источник»"
   },
+  "optLinks": {
+    "message": "Адреса (URL) в тексте"
+  },
+  "optLinksWord": {
+    "message": "Говорить «ссылка»"
+  },
+  "optLinksFull": {
+    "message": "Читать адрес"
+  },
+  "optLinksLimit": {
+    "message": "Не длиннее, знаков:"
+  },
+  "optLinksHint": {
+    "message": "Ссылки, у которых вместо адреса слова, читаются этими словами. С ограничением длины «https://» и «www.» не читаются."
+  },
   "optPages": {
     "message": "На страницах"
   },

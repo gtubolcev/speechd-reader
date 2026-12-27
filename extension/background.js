@@ -173,7 +173,7 @@ async function showOptions() {
       optionsWindow = null;           // closed since
     }
   }
-  const w = await browser.windows.create({type: "popup", width: 480, height: 520,
+  const w = await browser.windows.create({type: "popup", width: 480, height: 680,
                                           url: browser.runtime.getURL(OPTIONS_PAGE)});
   optionsWindow = w.id;
 }

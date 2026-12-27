@@ -34,7 +34,7 @@ Controls: a floating reading panel on the page (on by default; it keeps
 its place across tabs, and its stop and pause act on whichever tab speaks),
 ▶ buttons next to paragraphs, the toolbar popup and the context menu.
 The ⚙ button on the panel and in the popup opens the settings window
-(footnotes, speed, ▶ buttons, panel, all sites). The synthesizer and voice in
+(footnotes, addresses in the text, speed, ▶ buttons, panel, all sites). The synthesizer and voice in
 use: hovering over ⚙ on the panel, and a line in the popup. Speech Dispatcher cannot tell the voice, so it is taken from the
 module's `…Voice "lang" "name"` settings, or for audiocpp without such a
 setting from the rule it picks by.

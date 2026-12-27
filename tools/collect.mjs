@@ -4,7 +4,8 @@
 // runs content/reader.js there with a stand-in for the extension APIs and
 // prints one JSON line per utterance: {url, mode, lang, parts}.
 //
-//   node collect.mjs --work DIR [--mode article|page|both] [--footnotes] URL...
+//   node collect.mjs --work DIR [--mode article|page|both] [--footnotes]
+//                    [--links word|N] URL...
 
 import {spawn} from "node:child_process";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -15,17 +16,21 @@ const EXT = join(dirname(fileURLToPath(import.meta.url)), "..", "extension");
 const LOAD_TIMEOUT = 60000, READ_TIMEOUT = 120000, PAUSE = 2000;
 
 const args = process.argv.slice(2);
-let work = null, mode = "both", footnotes = false;
+let work = null, mode = "both", footnotes = false, links = {};
 const urls = [];
 while (args.length) {
   const a = args.shift();
   if (a === "--work") work = resolve(args.shift());
   else if (a === "--mode") mode = args.shift();
   else if (a === "--footnotes") footnotes = true;
+  else if (a === "--links") {
+    const v = args.shift();
+    links = v === "word" ? {links: "word"} : {linkLimit: true, linkMax: Number(v)};
+  }
   else urls.push(a);
 }
 if (!work || !urls.length || !["article", "page", "both"].includes(mode)) {
-  console.error("usage: collect.mjs --work DIR [--mode article|page|both] [--footnotes] URL...");
+  console.error("usage: collect.mjs --work DIR [--mode article|page|both] [--footnotes] [--links word|N] URL...");
   process.exit(2);
 }
 
@@ -56,7 +61,7 @@ var browser = {
     onMessage: {addListener: (f) => { handler = f; }},
   },
   storage: {
-    local: {get: async () => ({settings: {buttons: false, panel: false, footnotes: ${footnotes}}}), set: async () => {}},
+    local: {get: async () => ({settings: {buttons: false, panel: false, footnotes: ${footnotes}, ...${JSON.stringify(links)}}}), set: async () => {}},
     onChanged: {addListener: () => {}},
   },
 };

@@ -4,6 +4,8 @@ h1 { font-size: 1.25em; margin: 0 0 12px; }
 fieldset { border: 1px solid GrayText; border-radius: 6px; margin: 0 0 10px; padding: 6px 10px 8px; }
 legend { font-weight: 600; padding: 0 4px; }
 label { display: block; margin: 3px 0; }
+.limit { display: flex; align-items: center; gap: 6px; margin-left: 1.7em; }
+.limit input[type=number] { width: 5em; }
 .speed { display: flex; align-items: center; gap: 6px; }
 .speed input { flex: 1; }
 #rate-value { width: 2.5em; text-align: end; font-variant-numeric: tabular-nums; }

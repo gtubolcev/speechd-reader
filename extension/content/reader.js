@@ -412,6 +412,46 @@ const BEFORE_NUMBER = /(^|[\s(,])([Vv]ol|[Nn]o|[Ff]ig|pp|стр|рис|табл|
 const ORDINAL_NEXT = new RegExp("^\\s*(\\p{Ll}|(Jan|Feb|Mär|Mar|Apr|Mai|May|Jun|Jul|Aug|Sep|Okt|Oct|Nov|Dez|Dec)" +
                                 "|(Januar|Februar|März|April|Juni|Juli|August|September|Oktober|November|Dezember)\\b)", "u");
 
+/*
+ * Addresses written out in the text: read as they are, cut to a length, or
+ * as the word "link" (a setting). A link with words for its text is just
+ * those words.
+ */
+let linkWord = false;             // say "link" instead of the address
+let linkMax = 0;                  // else: cut to so many characters, 0: all
+const URL_IN_TEXT = /(?:(?:https?|ftp):\/\/|www\.)[^\s<>"«»]+/giu;
+const LINK_WORD = {ru: "ссылка", uk: "посилання", be: "спасылка", en: "link", de: "Link",
+                   fr: "lien", es: "enlace", it: "link", pt: "link", pl: "link", nl: "link"};
+
+/* [start, end] of each address, without the punctuation after it */
+function urlSpans(text) {
+  return [...text.matchAll(URL_IN_TEXT)].map((m) => {
+    let url = m[0];
+    const count = (c) => url.split(c).length;
+    while (/[.,;:!?…'’”—–]$/.test(url) ||
+           (url.endsWith(")") && count("(") < count(")")) ||
+           (url.endsWith("]") && count("[") < count("]")))
+      url = url.slice(0, -1);
+    return [m.index, m.index + url.length];
+  });
+}
+
+function spokenUrl(url, lang) {
+  if (linkWord)
+    return LINK_WORD[(lang || "").split(/[-_]/)[0].toLowerCase()] || LINK_WORD.en;
+  if (!linkMax)
+    return url;
+  // the beginning says where it leads: do not spend the length on "https"
+  const short = url.replace(/^[a-z]+:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
+  if (short.length <= linkMax)
+    return short;
+  // cut after a whole part of it, if that keeps at least half
+  let cut = linkMax;
+  while (cut > linkMax / 2 && !/[\/?&=#._-]/.test(short[cut]))
+    cut--;
+  return short.slice(0, cut > linkMax / 2 ? cut : linkMax);
+}
+
 /* sentences of a unit: [{text, range, lang}] */
 function sentencesOf(unit, lang) {
   const {text, map} = unitText(unit);
@@ -424,6 +464,7 @@ function sentencesOf(unit, lang) {
   }
   const notes = map.filter((m) => m.part.note && m.part.text)
                    .map((m) => [m.offset, m.offset + m.part.text.length]);
+  const urls = urlSpans(text);
   let done = 0;
   for (const s of seg.segment(text)) {
     let from = Math.max(s.index, done);
@@ -441,6 +482,7 @@ function sentencesOf(unit, lang) {
     // nor a day or ordinal number before a month or a lower-case word ("Am 12. Januar")
     if (spans.length && (/^\s*\[\d+\]\s*$/.test(segment) ||
         ABBREVIATION.test(prev) || /^\s*&/.test(segment) ||
+        urls.some(([a, b]) => a < from && from < b) ||   // "page?id=1"
         (BEFORE_NUMBER.test(prev) && /^\s*\d/.test(segment)) ||
         (/(^|\s)\d{1,2}\.\s*$/.test(prev) && ORDINAL_NEXT.test(segment)))) {
       spans[spans.length - 1][1] = to;
@@ -452,7 +494,13 @@ function sentencesOf(unit, lang) {
   for (let [a, b] of spans) {
     while (a < b && /\s/.test(text[a])) a++;
     while (b > a && /\s/.test(text[b - 1])) b--;
-    const t = text.slice(a, b).replace(/\s+/g, " ");
+    let t = "", at = a;
+    for (const [from, to] of urls)
+      if (from >= at && to <= b) {
+        t += text.slice(at, from) + spokenUrl(text.slice(from, to), lang);
+        at = to;
+      }
+    t = (t + text.slice(at, b)).replace(/\s+/g, " ");
     if (!/[\p{L}\p{N}]/u.test(t))
       continue;
     const range = rangeOf(map, a, b);
@@ -592,7 +640,7 @@ async function langOf(unit, text) {
   const d = declaredLang(unit.block);
   if (d && d.own)
     return d.lang;
-  const found = await detect(text);
+  const found = await detect(text.replace(URL_IN_TEXT, " "));
   if (found) {
     const fixed = siteCorrections[found] || found;
     reader.lastLang = fixed;
@@ -1783,14 +1831,19 @@ function applySettings(s = {}) {
   if (s.buttons !== false) hoverStart(); else hoverStop();
   if (s.panel !== false) panelShow(); else panelHide();
 }
+function textSettings(s = {}) {
+  readFootnotes = !!s.footnotes;
+  linkWord = s.links === "word";
+  linkMax = s.linkLimit && s.linkMax > 0 ? s.linkMax : 0;
+}
 const settingsLoaded = browser.storage.local.get("settings").then((r) => {
-  readFootnotes = !!(r.settings && r.settings.footnotes);
+  textSettings(r.settings);
   applySettings(r.settings);
 }).catch(() => applySettings());
 browser.storage.onChanged.addListener((changes) => {
   if (changes.settings) {
     const o = changes.settings.oldValue || {}, n = changes.settings.newValue || {};
-    readFootnotes = !!n.footnotes;
+    textSettings(n);
     if (o.buttons !== n.buttons || o.panel !== n.panel)
       applySettings(n);
     if (o.rate !== n.rate && panel.host)

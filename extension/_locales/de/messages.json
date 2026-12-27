@@ -124,6 +124,21 @@
   "optFootnotesRead": {
     "message": "Vorlesen: „Anmerkung 1“, „Beleg fehlt“"
   },
+  "optLinks": {
+    "message": "Adressen (URLs) im Text"
+  },
+  "optLinksWord": {
+    "message": "„Link“ sagen"
+  },
+  "optLinksFull": {
+    "message": "Adresse vorlesen"
+  },
+  "optLinksLimit": {
+    "message": "Höchstens, Zeichen:"
+  },
+  "optLinksHint": {
+    "message": "Ein Link mit Wörtern statt der Adresse wird mit diesen Wörtern vorgelesen. Mit Längenbegrenzung entfallen „https://“ und „www.“."
+  },
   "optPages": {
     "message": "Auf den Seiten"
   },

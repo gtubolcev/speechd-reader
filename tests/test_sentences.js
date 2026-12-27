@@ -44,3 +44,15 @@ assert(out.every((s) => s.length <= Number(max)), "length");
 assert(!/(^|\s)\p{L}{1,3}$/u.test(out[0]), out[0].slice(-20));
 assert.strictEqual(out.join(" "), run.trim());
 console.log("ok sentences");
+
+// an address is not cut at its "?", and is read as the setting says
+const reading = (setting) => new Function("unitText", "rangeOf", `const MAX_SENTENCE = ${max};` +
+  src.slice(a, b) + setting + "return (text) => sentencesOf(text, 'ru').map((s) => s.text);")(
+  (text) => ({text, map: []}), () => ({}));
+const url = "Подробнее: https://www.opennet.ru/opennews/art.shtml?num=67022. Дальше.";
+assert.deepStrictEqual(sentences(url), [url.replace(" Дальше.", ""), "Дальше."]);
+assert.deepStrictEqual(reading("linkWord = true;")(url), ["Подробнее: ссылка.", "Дальше."]);
+assert.deepStrictEqual(reading("linkWord = true;")("См. (http://a.ru/b_(c)) и www.x.org, всё."),
+                       ["См. (ссылка) и ссылка, всё."]);
+assert.deepStrictEqual(reading("linkMax = 30;")(url),
+                       ["Подробнее: opennet.ru/opennews/art.shtml.", "Дальше."]);

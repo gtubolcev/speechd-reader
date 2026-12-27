@@ -124,6 +124,21 @@
   "optFootnotesRead": {
     "message": "Read: “Note 1”, “citation needed”"
   },
+  "optLinks": {
+    "message": "Addresses (URLs) in the text"
+  },
+  "optLinksWord": {
+    "message": "Say “link”"
+  },
+  "optLinksFull": {
+    "message": "Read the address"
+  },
+  "optLinksLimit": {
+    "message": "No longer than, characters:"
+  },
+  "optLinksHint": {
+    "message": "A link with words instead of the address is read as those words. With a length limit, “https://” and “www.” are left out."
+  },
   "optPages": {
     "message": "On pages"
   },
