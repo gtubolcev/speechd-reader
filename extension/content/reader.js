@@ -616,7 +616,35 @@ async function langOf(unit, text) {
 
 /* ---------- what to read ---------- */
 
+/*
+ * Sites where Readability takes the wrong part of the page, with what to
+ * read there instead, in document order.
+ */
+const PROFILES = [
+  // It takes the comments for the article, with scraps of their headers, and
+  // drops the news and the short comments. Read the title, the news and the
+  // texts of the comments; the last two selectors are a forum thread's.
+  {host: /(^|\.)opennet\.(ru|me)$/,
+   read: "#r_title, #r_memo, .cblk td.ctxt, #m0 td.fhdr > b, td.ftxt",
+   skip: "#edit_link"},          // "исправить" and the rating of the news
+];
+
+function profileUnits() {
+  const profile = PROFILES.find((p) => p.host.test(location.hostname));
+  if (!profile)
+    return null;
+  const accept = (t) => !t.parentElement.closest(profile.skip);
+  const units = [...document.querySelectorAll(profile.read)]
+    .flatMap((el) => collectUnits(el, accept));
+  return units.length ? units : null;
+}
+
+/* the main text of the page */
 function articleUnits() {
+  return profileUnits() || readabilityUnits();
+}
+
+function readabilityUnits() {
   const live = [];
   const index = new WeakMap();
   const clone = document.cloneNode(true);

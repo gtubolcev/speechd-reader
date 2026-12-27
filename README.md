@@ -14,6 +14,10 @@ What it reads:
 - "Choose what to read…": an element picker (mouse or keyboard) for pages
   where Readability picks the wrong part.
 
+On sites where Readability is known to take the wrong part, a rule in
+`reader.js` (`PROFILES`) says what to read: on opennet.ru the title, the news
+and the texts of the comments, without their headers.
+
 The language of each block: its own `lang` attribute, else the browser's
 language detection (the page's `<html lang>` is often just the site's
 template), else the page language. It can be fixed by hand in the popup.
