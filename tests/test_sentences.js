@@ -24,6 +24,8 @@ const whole = [
   "Freeth,T., Jones, A., Steele,J.M. & Bitsakis, Y. Calendars.",
   "Proceedings of Science / Eds. A. K. Tzioumis.",
   "Белоусов, 2005, с. 47.",
+  "Laband, 2009, New Republic, p. 192.",
+  "Knižná revue, 2003, č. 19, s. 34.",
   "Словарь: в 86 т., т. 2, гл. 5, п. 3.",
 ];
 for (const text of whole)

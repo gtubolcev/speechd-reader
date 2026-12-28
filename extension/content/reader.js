@@ -638,7 +638,7 @@ const ABBREVIATION = new RegExp("(^|[\\s(,«\"„])(\\p{Lu}|\\p{L}{1,3}\\.\\p{L}
                                 "т|г|гг|ул|им|см|др|пр|н|э|млн|млрд|тыс|руб|св|проф|акад|изд|греч|лат|англ|фр|франц|" +
                                 "нем|исп|итал|араб|евр|ивр|яп|польск|укр|санскр|перс)\\.\\s*$", "u");
 /* these only before a number: "Vol. 2", "No. 5", "стр. 7" */
-const BEFORE_NUMBER = /(^|[\s(,])([Vv]ol|[Nn]o|[Ff]ig|pp|стр|рис|табл|вып|с|сс|ч|п|гл)\.\s*$/u;
+const BEFORE_NUMBER = /(^|[\s(,])([Vv]ol|[Nn]o|[Ff]ig|pp|p|s|c|č|стр|рис|табл|вып|с|сс|ч|п|гл)\.\s*$/u;
 /* after "12." a sentence goes on when a month or a lower-case word follows */
 const ORDINAL_NEXT = new RegExp("^\\s*(\\p{Ll}|(Jan|Feb|Mär|Mar|Apr|Mai|May|Jun|Jul|Aug|Sep|Okt|Oct|Nov|Dez|Dec)" +
                                 "|(Januar|Februar|März|April|Juni|Juli|August|September|Oktober|November|Dezember)\\b)", "u");
