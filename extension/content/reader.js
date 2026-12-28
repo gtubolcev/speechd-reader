@@ -23,7 +23,8 @@ if (typeof window.__speechdReader === "object")
 const SKIP = "script, style, noscript, template, textarea, select, option, button, input, " +
              "svg, canvas, video, audio, iframe, object, embed, rt, rp, " +
              "[aria-hidden='true'], [hidden], .speechd-reader-ui, " +
-             ".mw-editsection";     // Wikipedia's "[edit]" beside each heading
+             ".mw-editsection, " +  // Wikipedia's "[edit]" beside each heading
+             ".geo-services";       // and the map links "H G Я O" after coordinates
 // a phonetic transcription (Wikipedia, Wiktionary): no voice can read it
 const TRANSCRIPTION = ".IPA, [lang*='fonipa']";
 // "↘516": rose or fell since the last count; espeak names the arrow aloud
@@ -285,9 +286,21 @@ function boxOf(node, block) {
 }
 
 function visible(el) {
-  return el.checkVisibility
-    ? el.checkVisibility({visibilityProperty: true, opacityProperty: true})
-    : el.getClientRects().length > 0;
+  if (!el.checkVisibility)
+    return el.getClientRects().length > 0;
+  if (!el.checkVisibility({visibilityProperty: true}))
+    return false;
+  if (el.checkVisibility({visibilityProperty: true, opacityProperty: true}))
+    return true;
+  // a block that fades in when it is scrolled to is there to be read
+  // (squarespace.com/blog); what floats over the page unseen is not
+  for (; el; el = el.parentElement) {
+    const cs = getComputedStyle(el);
+    if (cs.opacity === "0" &&
+        (/^inline/.test(cs.display) || cs.position === "absolute" || cs.position === "fixed"))
+      return false;
+  }
+  return true;
 }
 
 /*
@@ -914,8 +927,206 @@ function profileUnits() {
 
 /* the main text of the page */
 function articleUnits() {
-  return profileUnits() || listOr(readabilityUnits());
+  const own = profileUnits();
+  if (own)
+    return own;
+  const article = readabilityUnits();
+  const listed = listedItems(article);
+  const entries = headedStories(article) || datedEntries(article);
+  if (listed && !(entries && sameList(entries, listed)))
+    return listed;
+  return entries || article;
 }
+
+/*
+ * Are the @entries (dated posts, headed stories) most of what the @listed
+ * items hold? Then they are the better reading of the same list: without the
+ * numbers and subjects over forum posts, without the offers between stories.
+ */
+function sameList(entries, listed) {
+  const blocks = new Set(listed.map((u) => u.block));
+  return entries.filter((u) => blocks.has(u.block)).length >= 0.6 * entries.length &&
+         textLength(entries) >= 0.7 * textLength(listed);
+}
+
+/* ---------- a list of equal items ---------- */
+
+/*
+ * The front of a news site or of a blog: items of one kind, one after another,
+ * each headed by a title that leads to its own page. Readability takes one of
+ * them, or scraps of several.
+ */
+const MIN_ITEMS = 3;
+const MAX_BEFORE_TITLE = 200;  // characters of an item above its title
+const SHORT_LIST = 400;        // characters; so little may as well be a menu
+const wordCount = (t) => t.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length;
+const elsewhere = (a) => /^https?:/.test(a.href) &&
+                         a.href.split("#")[0] !== location.href.split("#")[0];
+
+const READ_MORE = new RegExp("\\b(read|more|continue|learn|details|full story|watch|view)\\b|" +
+                             "weiter|mehr|lesen|далее|дальше|подробнее|читать|смотреть|→|»", "iu");
+
+/* a link to the whole of an item: said to be so, or lying empty over the card */
+function leadsOn(a) {
+  const text = a.textContent.trim();
+  return elsewhere(a) && text.length < 30 &&
+         (text ? READ_MORE.test(text) : !a.querySelector("img"));
+}
+
+/* what may head an item: a heading, or a link of a phrase's length on a line
+ * of its own */
+function titles() {
+  const found = [];
+  for (const el of document.body.querySelectorAll("h1, h2, h3, h4, h5, a[href]")) {
+    if (el.closest(OUTSIDE))
+      continue;
+    const text = el.textContent.replace(/\s+/g, " ").trim();
+    let href = null;
+    if (el.tagName === "A") {
+      if (!elsewhere(el) || text.length < 20 || wordCount(text) < 3 ||
+          el.closest("h1, h2, h3, h4, h5") || el.querySelector("h1, h2, h3, h4, h5") ||
+          text.length < 0.8 * blockOf(el).textContent.replace(/\s+/g, " ").trim().length)
+        continue;
+      href = el.href;
+    } else {
+      if (text.replace(DATE, "").replace(/[^\p{L}]/gu, "").length < 3)
+        continue;
+      if (leadsAway(el))
+        href = (el.closest("a[href]") || el.querySelector("a[href]")).href;
+    }
+    if (visible(el))
+      found.push({el, href});
+  }
+  return found;
+}
+
+/* the items: for each title the largest element around it that has no other,
+ * grouped with the others of its kind */
+function listItems() {
+  const heads = titles();
+  const key = (t) => t.href || t.el;
+  // for each element the one title it holds, null when it holds several
+  const holds = new Map();
+  for (const t of heads)
+    for (let e = t.el; e && e !== document.body; e = e.parentElement) {
+      const other = holds.get(e);
+      if (other === null)
+        break;
+      holds.set(e, other === undefined || other === key(t) ? key(t) : null);
+    }
+  const items = [];
+  const taken = new Set();
+  for (const t of heads) {
+    if (taken.has(key(t)))
+      continue;                  // a second link of an item, or it again
+    let el = t.el;
+    while (el.parentElement && holds.get(el.parentElement) === key(t))
+      el = el.parentElement;
+    if (items.length && items[items.length - 1].el.contains(t.el))
+      continue;
+    // a title without a link: the item is a card with a link of its own over
+    // it or under it ("Read more"). Sections of an article have none, only the
+    // links of their text
+    if (!t.href && ![...el.querySelectorAll("a[href]")].some(leadsOn))
+      continue;
+    const above = document.createRange();
+    above.setStart(el, 0);
+    above.setEndBefore(t.el);
+    if (above.toString().replace(/\s+/g, " ").trim().length > MAX_BEFORE_TITLE)
+      continue;
+    const cls = [...el.classList].find((c) => !/\d/.test(c));
+    taken.add(key(t));
+    // the kind of the card; where cards of one list differ in their classes
+    // (bbc.com), linked headings in the same wrapper are alike too
+    const wrap = t.href && t.el.tagName !== "A" && t.el.parentElement.getAttribute("class");
+    items.push({el, title: t.el, kind: `${t.el.tagName} ${el.tagName}.${cls || ""}`,
+                wrap: wrap ? `${t.el.tagName} ${wrap}` : null});
+  }
+  const count = new Map();
+  for (const i of items)
+    for (const k of [i.kind, i.wrap])
+      if (k)
+        count.set(k, (count.get(k) || 0) + 1);
+  return items.filter((i) => Math.max(count.get(i.kind), count.get(i.wrap) || 0) >= MIN_ITEMS);
+}
+
+/* a line under a title that is not its text: an author, a date, a category */
+const BYLINE = /^(by|written by|posted|von|автор|read more|weiterlesen|читать)(?![\p{L}])/iu;
+
+/* the title of an item and the text under it: no category, author, date or
+ * buttons */
+function itemText({el, title}) {
+  const units = storyText(el, title).filter((u) => {
+    const text = unitText(u).text.trim();
+    if (BYLINE.test(text) && wordCount(text) < 8)
+      return false;
+    if (u.block.closest("h2, h3, h4, h5, h6"))
+      return true;
+    const words = wordCount(text.replace(DATE, ""));
+    const own = u.block.closest("p, li, blockquote, pre");
+    if (own && own !== el && el.contains(own))
+      return words >= 4 || /[.!?…:]$/.test(text) && words > 0;
+    return words >= 6;
+  });
+  // a link round a whole teaser brings its labels ("Video") along
+  let head = collectUnits(title);
+  if (head.some((u) => wordCount(unitText(u).text) >= 3))
+    head = head.filter((u) => wordCount(unitText(u).text) >= 2);
+  return [...head, ...units];
+}
+
+/*
+ * The longest stretch of running text in @article outside the @items and
+ * unbroken by a heading: paragraphs of an article, not the teasers of a list,
+ * each under its own title.
+ */
+function longestProse(article, items) {
+  let run = 0, most = 0;
+  for (const u of article) {
+    if (u.block.closest("h1, h2, h3, h4") || items.some((i) => i.el.contains(u.block))) {
+      run = 0;
+      continue;
+    }
+    const text = unitText(u).text.trim();
+    if (wordCount(text) >= 12)
+      most = Math.max(most, run += text.length);
+  }
+  return most;
+}
+
+/*
+ * All the items of a list, when the page is one. Else null: an article has its
+ * running text outside the items (those of related articles) or they are its
+ * sections.
+ */
+function listedItems(article) {
+  const items = listItems();
+  if (items.length < MIN_ITEMS)
+    return null;
+  const texts = items.map(itemText).filter((u) => u.length);
+  if (texts.length < MIN_ITEMS)
+    return null;
+  const body = items[0].el.closest(ENTRY_BODY);
+  if (body && items.every((i) => body.contains(i.el)) && hasTitle())
+    return null;
+  if (article) {
+    const own = longestProse(article, items);
+    if (own > 300 && (hasTitle() || own > textLength(texts.flat())))
+      return null;
+  }
+  const head = pageHeading(items[0].el);
+  const units = texts.flat();
+  if (article && textLength(units) < Math.min(SHORT_LIST, textLength(article)))
+    return null;
+  if (head && !items.some((i) => i.el.contains(head)))
+    units.unshift(...collectUnits(head));
+  return tablesAndCards(units);
+}
+
+/* does the page have a title of its own, as an article does? */
+const hasTitle = () => [...document.querySelectorAll("h1")]
+  .some((h) => !h.closest(OUTSIDE) && !h.querySelector("img, svg") && h.textContent.trim() &&
+               visible(h) && !screenReaderOnly(h, new Map()) && !leadsAway(h));
 
 /* ---------- a list of stories ---------- */
 
@@ -928,12 +1139,18 @@ const STORY_EXTRA_CLASS = new RegExp("(^|[-_\\s])(meta|tags?|sign|author|byline|
 
 const textLength = (units) => units.reduce((n, u) => n + unitText(u).text.trim().length, 0);
 
-/* is @h a heading that leads to another page, as a story's in a list does? */
+/*
+ * is @h a heading that leads to another page, as a story's in a list does?
+ * Not the permalink of a forum post: its number and date, or a link to a
+ * place on this very page.
+ */
 function leadsAway(h) {
   const a = h.closest("a[href]") || h.querySelector("a[href]");
   return !!a && /^https?:/.test(a.href) &&
+         !document.getElementById(new URL(a.href).hash.slice(1)) &&
          a.href.split("#")[0] !== location.href.split("#")[0] &&
-         a.textContent.trim().length >= 0.8 * h.textContent.trim().length;
+         a.textContent.trim().length >= 0.8 * h.textContent.trim().length &&
+         h.textContent.replace(DATE, "").replace(/[\d\s#:.,|()\-–—]+/g, "").length >= 3;
 }
 
 /* the text of the story in @el under its heading @h: no signature, tags or
@@ -949,17 +1166,20 @@ function storyText(el, h) {
         return false;
     return true;
   });
-  return units.filter((u) => {
-    let all = 0, linked = 0;
-    for (const p of u.parts)
-      if (p.node) {
-        const n = p.text.trim().length;
-        all += n;
-        if (p.node.parentElement.closest("a"))
-          linked += n;
-      }
-    return linked <= 0.7 * all;
-  });
+  return units.filter(notLinks);
+}
+
+/* not a unit that is mostly links: "read more", "12 comments" */
+function notLinks(u) {
+  let all = 0, linked = 0;
+  for (const p of u.parts)
+    if (p.node) {
+      const n = p.text.trim().length;
+      all += n;
+      if (p.node.parentElement.closest("a"))
+        linked += n;
+    }
+  return linked <= 0.7 * all;
 }
 
 /*
@@ -967,13 +1187,13 @@ function storyText(el, h) {
  * of them and drops the others. Such a list is told by its headings: they lead
  * to other pages, and two or more have their own text under them. Returns all
  * the stories when what Readability took (@article) lies within them, else
- * @article: on the page of one article the text is not under such a heading.
+ * null: on the page of one article the text is not under such a heading.
  */
-function listOr(article) {
+function headedStories(article) {
   const heads = [...document.querySelectorAll("h1, h2, h3")]
     .filter((h) => !h.closest(OUTSIDE) && visible(h) && leadsAway(h));
   if (heads.length < 2)
-    return article;
+    return null;
   const stories = [];
   for (const h of heads) {
     // the largest element around the heading that has no other one
@@ -987,18 +1207,15 @@ function listOr(article) {
   }
   const full = stories.filter((s) => textLength(s.text) >= MIN_STORY);
   if (full.length < 2)
-    return article;
+    return null;
   if (article) {
     const inside = article.filter((u) => full.some((s) => s.el.contains(u.block)));
     // Readability may also take a box that is none of them (xakep.ru: the
     // shop): on a page with no title of its own, a list of many outweighs it
-    const title = [...document.querySelectorAll("h1")]
-      .some((h) => !h.closest(OUTSIDE) && !h.querySelector("img, svg") && h.textContent.trim() &&
-                   visible(h) && !screenReaderOnly(h, new Map()) && !leadsAway(h));
-    const beside = !title && full.length >= 4 &&
+    const beside = !hasTitle() && full.length >= 4 &&
       textLength(article) < full.reduce((n, s) => n + textLength(s.text), 0);
     if (!beside && textLength(inside) < 0.8 * textLength(article))
-      return article;
+      return null;
   }
   // the short ones between the full ones belong to the list too
   let list = full[0].el;
@@ -1006,7 +1223,129 @@ function listOr(article) {
     list = list.parentElement;
   const units = stories.filter((s) => list.contains(s.el))
     .flatMap((s) => [...collectUnits(s.h), ...s.text]);
-  return units.length ? tablesAndCards(units) : article;
+  return units.length ? tablesAndCards(units) : null;
+}
+
+/* ---------- entries one after another ---------- */
+
+/* posts of a forum thread, comments, news without links in their headings:
+ * blocks of one kind, each with its date */
+const ENTRY = "article, li[class], div[class], section[class], table[class]";
+const DATE = new RegExp("\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}|\\d{4}-\\d\\d-\\d\\d|" +
+  "\\d{1,2}\\.\\s*(jan|feb|mär|apr|mai|jun|jul|aug|sep|okt|nov|dez)[a-zä]*\\.?\\s+\\d{4}|" +
+  "\\d{1,2}\\s+(янв|фев|мар|апр|мая|май|июн|июл|авг|сен|окт|ноя|дек)|" +
+  "(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4}|" +
+  "\\d{1,2}\\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?,?\\s+\\d{4}|" +
+  "(сегодня|вчера|today|yesterday)[,\\s]+(в\\s|at\\s)?\\d|(минут|час|дн|hour|day)[а-яa-z]* (назад|ago)", "i");
+/* what an entry carries besides its text */
+const ENTRY_EXTRA_CLASS = new RegExp("(^|[-_\\s])(meta|sign|signature|author|byline|date|userpic|" +
+  "profile|postprofile|toolbar|actions|rating|votes?|reply|share|footer|nav)([-_\\s]|$)", "i");
+
+/* where forums, comment threads and blogs keep the text of an entry */
+const ENTRY_BODY = ".msg-text, .postmsg, .postbody .content, .message-body, .comment-content, " +
+  ".comment-body, .tm-comment__body-content, .post-body, .post_body, .postcontent, " +
+  ".entry-content, .cooked, [itemprop='articleBody'], [itemprop='text']";
+
+/*
+ * The text of the entry @el: its body when the markup names one, so that the
+ * author's column and the signature are left out. Its heading is read too,
+ * unless it is a date, "Re: …" or the @title of the page.
+ */
+function entryText(el, title) {
+  const bodies = [...el.querySelectorAll(ENTRY_BODY)];
+  const outer = bodies.filter((b) => !/signature/i.test(b.className) &&
+                                     !bodies.some((x) => x !== b && x.contains(b)));
+  return collectUnits(el, (t) => {
+    const heading = t.parentElement.closest("h1, h2, h3, h4");
+    if (heading && el.contains(heading)) {
+      const text = heading.textContent.trim();
+      return !DATE.test(text) && !/^re:/i.test(text) && text !== title;
+    }
+    if (outer.length && !outer.some((b) => b.contains(t)))
+      return false;
+    // (above the body the classes speak of the layout: message-w-userpic)
+    for (let e = t.parentElement; e && e !== el && !outer.includes(e); e = e.parentElement)
+      if (e.matches(STORY_EXTRA) || ENTRY_EXTRA_CLASS.test(e.getAttribute("class") || ""))
+        return false;
+    return true;
+  }).filter(notLinks);
+}
+
+/* the groups of such blocks: the outermost of each tag and
+ * class */
+function entryGroups() {
+  const groups = new Map();
+  for (const el of document.body.querySelectorAll(ENTRY)) {
+    if (el.closest(OUTSIDE))
+      continue;
+    // a class with a number in it is the block's own: post-123
+    const cls = [...el.classList].find((c) => !/\d/.test(c));
+    if (!cls && el.tagName !== "ARTICLE")
+      continue;
+    const key = el.tagName + "." + (cls || "");
+    if (!groups.has(key))
+      groups.set(key, []);
+    const g = groups.get(key);
+    if (!g.length || !g[g.length - 1].contains(el))
+      g.push(el);
+  }
+  return [...groups.values()].filter((g) => g.length >= 2);
+}
+
+/*
+ * The heading to read before the entries: the last one above the first of them
+ * that the title of the tab repeats (a forum may keep its own name in h1 and
+ * the topic's in h2), else the first h1.
+ */
+function pageHeading(first) {
+  const above = [...document.querySelectorAll("h1, h2")].filter((h) =>
+    !h.closest(OUTSIDE) && visible(h) && h.textContent.trim() &&
+    !screenReaderOnly(h, new Map()) && !h.querySelector("img, svg") &&
+    (first.contains(h) ? h.tagName === "H1"
+                       : first.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_PRECEDING));
+  return above.filter((h) => document.title.includes(h.textContent.trim())).pop() ||
+         above.find((h) => h.tagName === "H1");
+}
+
+/*
+ * All the entries, from the first, when what Readability took lies among them
+ * (the longest post of a thread): it drops the rest. Else null, as on the page
+ * of an article, whose text is not in a block like the comments below it.
+ */
+function datedEntries(article) {
+  const taken = article ? textLength(article) : 0;
+  let best = null, most = 600;
+  for (const g of entryGroups()) {
+    const list = g.filter((el) => visible(el));
+    const dated = list.filter((el) => el.querySelector("time") || DATE.test(el.textContent));
+    if (dated.length < 2 || dated.length < 0.8 * list.length)
+      continue;
+    if (article && textLength(article.filter((u) => dated.some((e) => e.contains(u.block)))) <
+                   0.8 * taken)
+      continue;
+    // (the undated ones of the same class are not entries: a search box)
+    const length = dated.reduce((n, el) => n + el.textContent.replace(/\s+/g, " ").length, 0);
+    if (length > most) {
+      best = dated;
+      most = length;
+    }
+  }
+  if (!best)
+    return null;
+  // one article with teasers of other ones beside it is not such a list
+  const holder = article && best.find((e) => article.some((u) => e.contains(u.block)));
+  const teaser = (e) => [...e.querySelectorAll("h1, h2, h3, h4")].some(leadsAway);
+  if (holder && [...holder.querySelectorAll("h1")].some((h) => !leadsAway(h)) &&
+      best.filter((e) => e !== holder && teaser(e)).length >= (best.length - 1) / 2)
+    return null;
+  const head = pageHeading(best[0]);
+  const title = head ? head.textContent.trim() : "";
+  const units = best.flatMap((el) => entryText(el, title));
+  if (!units.length)
+    return null;
+  if (head)
+    units.unshift(...collectUnits(head));
+  return tablesAndCards(units);
 }
 
 function readabilityUnits() {

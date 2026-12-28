@@ -69,8 +69,10 @@ var browser = {
 };
 `;
 
+// no silence before headings: a list of stories has hundreds of them
 const source = STUB + readFileSync(join(EXT, "lib/Readability.js"), "utf8") + "\n" +
-               readFileSync(join(EXT, "content/reader.js"), "utf8");
+               readFileSync(join(EXT, "content/reader.js"), "utf8")
+                 .replace(/const HEADING_PAUSE = \d+;/, "const HEADING_PAUSE = 0;");
 
 const READ = (action) => `(async () => {
   captured.length = 0;

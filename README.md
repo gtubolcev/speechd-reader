@@ -15,8 +15,15 @@ What it reads:
   where Readability picks the wrong part.
 
 Readability is made for one article, and on a list of news or posts takes only
-one of them. Such a list is recognized by its headings (each leads to another
-page and has its own text under it), and all of its stories are read.
+one of them. Such a list is recognized by its items: three or more blocks made
+alike, each under its own title (a heading or a link that leads to its page),
+with no long running text around them. They are read from the first, each title
+with the text under it; where a page shows titles only, the titles. The posts of
+a forum topic or the comments of a comments page have no such titles; they are
+recognized as dated blocks of one kind, and when what Readability took lies
+among them, all of them are read from the first, without the authors' columns,
+signatures and buttons. Threads of replies to replies are not treated specially
+yet: they are read in the order of the page.
 
 On sites where Readability is known to take the wrong part, a rule in
 `reader.js` (`PROFILES`) says what to read: on opennet.ru the title, the news
