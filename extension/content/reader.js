@@ -914,7 +914,99 @@ function profileUnits() {
 
 /* the main text of the page */
 function articleUnits() {
-  return profileUnits() || readabilityUnits();
+  return profileUnits() || listOr(readabilityUnits());
+}
+
+/* ---------- a list of stories ---------- */
+
+const MIN_STORY = 150;     // characters of text under a heading
+const OUTSIDE = "nav, aside, footer, [role='navigation'], [role='complementary']";
+/* what a story in a list carries besides its text */
+const STORY_EXTRA = "header, footer, nav, aside, time, button";
+const STORY_EXTRA_CLASS = new RegExp("(^|[-_\\s])(meta|tags?|sign|author|byline|date|share|footer|" +
+  "toolbar|actions|rating|votes?|comments?|group|stats|hubs|labels|readmore)([-_\\s]|$)", "i");
+
+const textLength = (units) => units.reduce((n, u) => n + unitText(u).text.trim().length, 0);
+
+/* is @h a heading that leads to another page, as a story's in a list does? */
+function leadsAway(h) {
+  const a = h.closest("a[href]") || h.querySelector("a[href]");
+  return !!a && /^https?:/.test(a.href) &&
+         a.href.split("#")[0] !== location.href.split("#")[0] &&
+         a.textContent.trim().length >= 0.8 * h.textContent.trim().length;
+}
+
+/* the text of the story in @el under its heading @h: no signature, tags or
+ * "read more" */
+function storyText(el, h) {
+  const units = collectUnits(el, (t) => {
+    if (h.contains(t.parentElement))
+      return false;
+    for (let e = t.parentElement; e && e !== el; e = e.parentElement)
+      // (the classes of a wrapper of the whole story say nothing: tag-news)
+      if (e.matches(STORY_EXTRA) ||
+          (!e.contains(h) && STORY_EXTRA_CLASS.test(e.getAttribute("class") || "")))
+        return false;
+    return true;
+  });
+  return units.filter((u) => {
+    let all = 0, linked = 0;
+    for (const p of u.parts)
+      if (p.node) {
+        const n = p.text.trim().length;
+        all += n;
+        if (p.node.parentElement.closest("a"))
+          linked += n;
+      }
+    return linked <= 0.7 * all;
+  });
+}
+
+/*
+ * Readability is made for one article: on a list of news or posts it takes one
+ * of them and drops the others. Such a list is told by its headings: they lead
+ * to other pages, and two or more have their own text under them. Returns all
+ * the stories when what Readability took (@article) lies within them, else
+ * @article: on the page of one article the text is not under such a heading.
+ */
+function listOr(article) {
+  const heads = [...document.querySelectorAll("h1, h2, h3")]
+    .filter((h) => !h.closest(OUTSIDE) && visible(h) && leadsAway(h));
+  if (heads.length < 2)
+    return article;
+  const stories = [];
+  for (const h of heads) {
+    // the largest element around the heading that has no other one
+    let el = h;
+    while (el.parentElement && el.parentElement !== document.body &&
+           !heads.some((x) => x !== h && el.parentElement.contains(x)))
+      el = el.parentElement;
+    if ([...el.querySelectorAll("h1")].some((x) => !heads.includes(x)))
+      continue;
+    stories.push({el, h, text: storyText(el, h)});
+  }
+  const full = stories.filter((s) => textLength(s.text) >= MIN_STORY);
+  if (full.length < 2)
+    return article;
+  if (article) {
+    const inside = article.filter((u) => full.some((s) => s.el.contains(u.block)));
+    // Readability may also take a box that is none of them (xakep.ru: the
+    // shop): on a page with no title of its own, a list of many outweighs it
+    const title = [...document.querySelectorAll("h1")]
+      .some((h) => !h.closest(OUTSIDE) && !h.querySelector("img, svg") && h.textContent.trim() &&
+                   visible(h) && !screenReaderOnly(h, new Map()) && !leadsAway(h));
+    const beside = !title && full.length >= 4 &&
+      textLength(article) < full.reduce((n, s) => n + textLength(s.text), 0);
+    if (!beside && textLength(inside) < 0.8 * textLength(article))
+      return article;
+  }
+  // the short ones between the full ones belong to the list too
+  let list = full[0].el;
+  while (!full.every((s) => list.contains(s.el)))
+    list = list.parentElement;
+  const units = stories.filter((s) => list.contains(s.el))
+    .flatMap((s) => [...collectUnits(s.h), ...s.text]);
+  return units.length ? tablesAndCards(units) : article;
 }
 
 function readabilityUnits() {

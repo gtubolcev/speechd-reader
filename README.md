@@ -14,9 +14,14 @@ What it reads:
 - "Choose what to read…": an element picker (mouse or keyboard) for pages
   where Readability picks the wrong part.
 
+Readability is made for one article, and on a list of news or posts takes only
+one of them. Such a list is recognized by its headings (each leads to another
+page and has its own text under it), and all of its stories are read.
+
 On sites where Readability is known to take the wrong part, a rule in
 `reader.js` (`PROFILES`) says what to read: on opennet.ru the title, the news
-and the texts of the comments, without their headers.
+and the texts of the comments, without their headers; on linux.org.ru all the
+news of a list, with the titles of the short ones.
 
 In the main text:
 
