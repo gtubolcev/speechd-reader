@@ -133,20 +133,25 @@ def ask(model, items, work):
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     # nothing of the user's setup goes with the request: no CLAUDE.md, hooks,
     # plugins, tools or saved session
-    r = subprocess.run(
-        ["claude", "-p", "--safe-mode", "--model", model, "--system-prompt", PROMPT,
-         "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-         "--output-format", "json"],
-        input=text, capture_output=True, text=True, timeout=600, cwd=work, env=env)
-    try:
-        answer = json.loads(r.stdout)
-        if answer.get("is_error"):
-            raise ValueError(answer.get("result"))
-        body = answer["result"]
-        errors = json.loads(body[body.index("{"):body.rindex("}") + 1])["errors"]
-        errors = {int(e["n"]): e for e in errors}
-    except (ValueError, KeyError, TypeError) as e:
-        sys.exit(f"{model}: unusable answer: {e}\n{r.stdout[:500]}{r.stderr[:500]}")
+    # a model may answer with broken JSON now and then: ask again
+    for attempt in range(3):
+        r = subprocess.run(
+            ["claude", "-p", "--safe-mode", "--model", model, "--system-prompt", PROMPT,
+             "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+             "--output-format", "json"],
+            input=text, capture_output=True, text=True, timeout=600, cwd=work, env=env)
+        try:
+            answer = json.loads(r.stdout)
+            if answer.get("is_error"):
+                raise ValueError(answer.get("result"))
+            body = answer["result"]
+            errors = json.loads(body[body.index("{"):body.rindex("}") + 1])["errors"]
+            errors = {int(e["n"]): e for e in errors}
+            break
+        except (ValueError, KeyError, TypeError) as e:
+            failed = f"{model}: unusable answer: {e}\n{r.stdout[:500]}{r.stderr[:500]}"
+    else:
+        sys.exit(failed)
     u = answer.get("usage", {})
     usage = Counter(calls=1, usd=answer.get("total_cost_usd", 0),
                     input=u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) +
