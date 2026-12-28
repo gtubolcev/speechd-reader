@@ -895,6 +895,11 @@ const PROFILES = [
   {host: /(^|\.)opennet\.(ru|me)$/,
    read: "#r_title, #r_memo, .cblk td.ctxt, #m0 td.fhdr > b, td.ftxt",
    skip: "#edit_link"},          // "исправить" and the rating of the news
+  // A list of news (the front of a section): Readability keeps only the
+  // longest one. A topic page has no article.news and is left to it.
+  {host: /(^|\.)linux\.org\.ru$/,
+   read: "article.news > header h1, article.news .entry-body > .msg, article.mini-news > a",
+   skip: "p:has(> a[href*='#cut'])"},     // "( читать дальше... )"
 ];
 
 function profileUnits() {
