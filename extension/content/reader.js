@@ -24,6 +24,7 @@ const SKIP = "script, style, noscript, template, textarea, select, option, butto
              "svg, canvas, video, audio, iframe, object, embed, rt, rp, " +
              "[aria-hidden='true'], [hidden], .speechd-reader-ui, " +
              ".mw-editsection, " +  // Wikipedia's "[edit]" beside each heading
+             "#siteSub, " +         // "From Wikipedia, …" under the title of every page
              ".geo-services";       // and the map links "H G Я O" after coordinates
 // a phonetic transcription (Wikipedia, Wiktionary): no voice can read it
 const TRANSCRIPTION = ".IPA, [lang*='fonipa']";
