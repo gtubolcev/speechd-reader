@@ -45,6 +45,9 @@ out = sentences(run);
 assert(out.every((s) => s.length <= Number(max)), "length");
 assert(!/(^|\s)\p{L}{1,3}$/u.test(out[0]), out[0].slice(-20));
 assert.strictEqual(out.join(" "), run.trim());
+// an unfilled template parameter is not read
+assert.deepStrictEqual(sentences("Amnesty International Архивировано {{{2}}}."),
+                       ["Amnesty International Архивировано."]);
 console.log("ok sentences");
 
 // an address is not cut at its "?", and is read as the setting says

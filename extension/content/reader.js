@@ -731,7 +731,8 @@ function sentencesOf(unit, lang) {
         t += text.slice(at, from) + spokenUrl(text.slice(from, to), lang);
         at = to;
       }
-    t = (t + text.slice(at, b)).replace(/\s+/g, " ");
+    // an unfilled parameter of a wiki template ("{{{2}}}") is junk on the page
+    t = (t + text.slice(at, b)).replace(/\s*\{\{\{\d+\}\}\}/g, "").replace(/\s+/g, " ");
     if (!/[\p{L}\p{N}]/u.test(t))
       continue;
     const range = rangeOf(map, a, b);
