@@ -383,6 +383,10 @@ function wordsLang(el, block) {
 const NOTE_WORD = {ru: "Сноска", uk: "Виноска", en: "Note", de: "Anmerkung",
                    fr: "Note", es: "Nota", it: "Nota", pt: "Nota"};
 
+const MORE_NOTES = {ru: "И другие сноски", uk: "Та інші виноски", en: "And more notes",
+                    de: "Und weitere Anmerkungen", fr: "Et d’autres notes",
+                    es: "Y más notas", it: "E altre note", pt: "E mais notas"};
+
 /* "[1][2]" -> " (Сноска 1) (Сноска 2)"; with a capital letter, so that the
  * sentence before ends where it did */
 function spokenNote(t, lang) {
@@ -391,6 +395,8 @@ function spokenNote(t, lang) {
     const inner = group.replace(/^\[|\]$/g, "").trim();
     if (!inner || /^[*†‡§]+$/.test(inner))
       return ` (${word || inner})`;
+    if (/^(…|\.\.\.)$/.test(inner))                 // a button that unfolds more notes
+      return MORE_NOTES[lang] ? ` (${MORE_NOTES[lang]})` : "";
     if (word && /^([\d\s,–—-]+|\p{L})$/u.test(inner))
       return ` (${word} ${inner})`;
     return ` (${inner[0].toUpperCase()}${inner.slice(1)})`;

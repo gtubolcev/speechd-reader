@@ -48,6 +48,15 @@ assert.strictEqual(out.join(" "), run.trim());
 // an unfilled template parameter is not read
 assert.deepStrictEqual(sentences("Amnesty International Архивировано {{{2}}}."),
                        ["Amnesty International Архивировано."]);
+
+// what is said for footnote marks, "[…]" (a button that unfolds more) included
+const c = src.indexOf("const NOTE_WORD");
+const d = src.indexOf("const POWER_WORDS");
+const spokenNote = new Function(src.slice(c, d) + "return spokenNote;")();
+assert.strictEqual(spokenNote("[1][2][…]", "ru"), " (Сноска 1) (Сноска 2) (И другие сноски)");
+assert.strictEqual(spokenNote("[...]", "en"), " (And more notes)");
+assert.strictEqual(spokenNote("[…]", ""), "");
+
 console.log("ok sentences");
 
 // an address is not cut at its "?", and is read as the setting says
