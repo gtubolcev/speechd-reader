@@ -148,7 +148,8 @@ def ask(model, items, work):
     # a model may answer with broken JSON now and then: ask again
     for attempt in range(3):
         r = subprocess.run(
-            ["claude", "-p", "--safe-mode", "--model", model, "--system-prompt", PROMPT,
+            ["claude", "-p", "--safe-mode", "--model", model, "--effort", "low",
+             "--system-prompt", PROMPT,
              "--tools", "", "--strict-mcp-config", "--no-session-persistence",
              "--output-format", "json"],
             input=text, capture_output=True, text=True, timeout=600, cwd=work, env=env)
@@ -191,11 +192,22 @@ def judge(model, pairs, cache, work, save):
     with ThreadPoolExecutor(CALLS) as pool:
         asked = {pool.submit(ask, model, [pairs[k] for k in keys], work): keys
                  for keys in batches}
+        failed = None
         for done in as_completed(asked):
-            errors, usage = done.result()
+            if done.cancelled():
+                continue
+            try:
+                errors, usage = done.result()
+            except (Exception, SystemExit) as e:    # the usage limit, as a rule
+                failed = failed or e
+                for waiting in asked:
+                    waiting.cancel()
+                continue                            # keep what still comes in
             total += usage
             keep(known, asked[done], errors)
             save()
+        if failed:
+            raise failed
     return len(todo), {k: known[k] for k in pairs}, total
 
 # ---------- the same through the Message Batches API ----------
