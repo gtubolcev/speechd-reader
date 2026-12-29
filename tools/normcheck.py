@@ -7,8 +7,14 @@ what was left unread, and a model (--judge) may look at the rewrites it has
 not judged before.
 
     python3 -I normcheck.py [--judge claude-haiku-5-5] URL...
+
+Mass runs (dump2sent.mjs makes the FILE) judge through the Message Batches
+API, which is billed to a Console account (ant auth login, or
+ANTHROPIC_API_KEY) and needs the anthropic package:
+
+    python3 -I normcheck.py --sent FILE --judge claude-sonnet-5-6 --batch [--dry-run]
 """
-import argparse, ctypes, difflib, hashlib, json, os, re, subprocess, sys, time
+import argparse, ctypes, difflib, fcntl, hashlib, json, os, re, subprocess, sys, time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -16,6 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = "/usr/lib/x86_64-linux-gnu/linux-tts/liblinux-tts-text.so.0"
 BATCH = 60              # rewrites in one call of the model
 CALLS = 4               # calls at the same time
+PER_BATCH = 5000        # requests in one batch (the API takes 100,000 or 256 MB)
+POLL = 60               # seconds between looks at a batch
 
 PROMPT = """Ты проверяешь нормализатор текста для синтеза русской речи: он раскрывает числа, \
 знаки, сокращения и латиницу в слова. Каждый пункт: номер, кусок исходного текста, где [[так]] \
@@ -127,9 +135,13 @@ def leftovers(result):
 
 # ---------- the model ----------
 
+def question(items):
+    """items: [(source with [[mark]], new)]"""
+    return "\n".join(f"{n}. {src} => {new or '(ничего)'}" for n, (src, new) in enumerate(items, 1))
+
 def ask(model, items, work):
     """items: [(source with [[mark]], new)]; returns ({n: error}, usage)"""
-    text = "\n".join(f"{n}. {src} => {new or '(ничего)'}" for n, (src, new) in enumerate(items, 1))
+    text = question(items)
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     # nothing of the user's setup goes with the request: no CLAUDE.md, hooks,
     # plugins, tools or saved session
@@ -160,11 +172,19 @@ def ask(model, items, work):
                     seconds=answer.get("duration_ms", 0) / 1000)
     return errors, usage
 
+def cache_name(model):
+    """verdicts are kept per model and wording of the question"""
+    return f"{model} {hashlib.sha1(PROMPT.encode()).hexdigest()[:8]}"
+
+def keep(known, keys, errors):
+    for n, k in enumerate(keys, 1):
+        e = errors.get(n)
+        known[k] = None if e is None else {"should": e.get("should", ""), "why": e.get("why", "")}
+
 def judge(model, pairs, cache, work, save):
     """pairs: {key: (source with [[mark]], new)}; returns (how many were new,
     {key: error or None}, usage)"""
-    version = hashlib.sha1(PROMPT.encode()).hexdigest()[:8]
-    known = cache.setdefault(f"{model} {version}", {})
+    known = cache.setdefault(cache_name(model), {})
     todo = [k for k in pairs if k not in known]
     total = Counter()
     batches = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
@@ -174,12 +194,150 @@ def judge(model, pairs, cache, work, save):
         for done in as_completed(asked):
             errors, usage = done.result()
             total += usage
-            for n, k in enumerate(asked[done], 1):
-                e = errors.get(n)
-                known[k] = None if e is None else {"should": e.get("should", ""),
-                                                   "why": e.get("why", "")}
+            keep(known, asked[done], errors)
             save()
     return len(todo), {k: known[k] for k in pairs}, total
+
+# ---------- the same through the Message Batches API ----------
+# For mass runs: claude -p stops at the 5-hour limit of a subscription.
+
+SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["errors"],
+    "properties": {"errors": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["n", "should", "why"],
+        "properties": {"n": {"type": "integer"}, "should": {"type": "string"},
+                       "why": {"type": "string"}}}}},
+}
+
+def params(model, items):
+    return {"model": model, "max_tokens": 16000, "system": PROMPT,
+            "output_config": {"effort": "low",
+                              "format": {"type": "json_schema", "schema": SCHEMA}},
+            "messages": [{"role": "user", "content": question(items)}]}
+
+def errors_of(message):
+    """{item number: error} of an answer, or None when it cannot be used"""
+    if message.stop_reason != "end_turn":
+        return None
+    try:
+        text = "".join(b.text for b in message.content if b.type == "text")
+        return {int(e["n"]): e for e in json.loads(text)["errors"]}
+    except (ValueError, KeyError, TypeError):
+        return None
+
+def load(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+def store(path, data):
+    """whole or not at all: these files stand for money spent"""
+    with open(path + ".new", "w") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(path + ".new", path)
+
+def api_client():
+    try:
+        import anthropic
+    except ImportError:
+        sys.exit("--batch needs the Anthropic SDK: the package 'anthropic' is not installed")
+    passing = (anthropic.APIConnectionError, anthropic.RateLimitError,
+               anthropic.InternalServerError)
+    return anthropic.Anthropic(max_retries=4), passing
+
+def collect_batches(client, passing, cache, work, save, wait):
+    """takes the answers of the batches sent, by this run or an earlier one;
+    returns how many requests got no usable answer"""
+    path = os.path.join(work, "batches.json")
+    sent, unusable = load(path, []), 0
+    while sent:
+        for batch in list(sent):
+            try:
+                state = client.messages.batches.retrieve(batch["id"])
+                if state.processing_status != "ended":
+                    continue
+                known = cache.setdefault(batch["cache"], {})
+                reasons = Counter()
+                for r in client.messages.batches.results(batch["id"]):
+                    keys = batch["requests"].get(r.custom_id)
+                    if keys is None:
+                        continue
+                    errors = (errors_of(r.result.message)
+                              if r.result.type == "succeeded" else None)
+                    if errors is None:
+                        unusable += 1
+                        reasons[r.result.message.stop_reason if r.result.type == "succeeded"
+                                else r.result.type] += 1
+                        if r.result.type == "errored" and reasons["errored"] == 1:
+                            print(f"{batch['id']}: {r.result.error}", file=sys.stderr)
+                    else:
+                        keep(known, keys, errors)
+            except passing as e:
+                print(f"{batch['id']}: {e}; trying again", file=sys.stderr)
+                continue
+            save()                  # first the verdicts, then forget the batch
+            sent.remove(batch)
+            store(path, sent)
+            if reasons:
+                print(f"{batch['id']}: no usable answer: {dict(reasons)}", file=sys.stderr)
+        if not sent or not wait:
+            break
+        print(f"waiting for {len(sent)} batch(es), "
+              f"{sum(len(b['requests']) for b in sent)} requests", file=sys.stderr, flush=True)
+        time.sleep(POLL)
+    return unusable
+
+def judge_batch(model, pairs, cache, work, save, wait, max_requests):
+    """as judge(); returns (new, {key: error or None}, requests with no answer),
+    or None when a batch is still running and @wait is false"""
+    path = os.path.join(work, "batches.json")
+    known = cache.setdefault(cache_name(model), {})
+    client = None
+    unusable = 0
+    if load(path, []):              # paid for already: take these first
+        client, passing = api_client()
+        unusable = collect_batches(client, passing, cache, work, save, wait)
+        if load(path, []):
+            return None
+    todo = [k for k in pairs if k not in known]
+    groups = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
+    if len(groups) > max_requests:
+        sys.exit(f"{len(todo)} new rewrites are {len(groups)} requests, more than "
+                 f"--max-requests {max_requests}: nothing was sent")
+    if groups:
+        if client is None:
+            client, passing = api_client()
+        # one request at once first: a wrong setting or credential shows now,
+        # not when the batch has ended
+        try:
+            first = client.messages.create(**params(model, [pairs[k] for k in groups[0]]))
+        except Exception as e:
+            sys.exit(f"the API did not take the first request: {e}")
+        errors = errors_of(first)
+        if errors is None:
+            sys.exit(f"the first answer cannot be used (stop reason {first.stop_reason}): "
+                     "nothing more was sent")
+        keep(known, groups[0], errors)
+        save()
+        rest = {f"r{i}": keys for i, keys in enumerate(groups[1:], 1)}
+        ids = list(rest)
+        sent = []
+        for i in range(0, len(ids), PER_BATCH):
+            part = ids[i:i + PER_BATCH]
+            made = client.messages.batches.create(requests=[
+                {"custom_id": c, "params": params(model, [pairs[k] for k in rest[c]])}
+                for c in part])
+            sent.append({"id": made.id, "cache": cache_name(model),
+                         "requests": {c: rest[c] for c in part}})
+            store(path, sent)
+            print(f"sent {made.id}: {len(part)} requests", file=sys.stderr, flush=True)
+        if sent:
+            unusable += collect_batches(client, passing, cache, work, save, wait)
+            if load(path, []):
+                return None
+    return len(todo), {k: known.get(k) for k in pairs}, unusable
 
 # ---------- the run ----------
 
@@ -220,6 +378,15 @@ def main():
     ap.add_argument("--judge", metavar="MODEL", help="ask this model about new rewrites")
     ap.add_argument("--verify", metavar="MODEL",
                     help="ask a stronger model about what --judge flagged")
+    ap.add_argument("--batch", action="store_true",
+                    help="judge through the Message Batches API (billed), for mass runs")
+    ap.add_argument("--no-wait", action="store_true",
+                    help="with --batch: send and leave; run again to take the answers")
+    ap.add_argument("--max-requests", type=int, default=1000,
+                    help=f"with --batch: send nothing if more requests than this "
+                         f"are needed, {BATCH} rewrites each (default %(default)s)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="count what the model would be asked, ask nothing")
     ap.add_argument("--config", help="a module's .conf with other Text* settings")
     ap.add_argument("--work", default=default_work, help="results and the verdict cache")
     args = ap.parse_args()
@@ -227,6 +394,11 @@ def main():
         ap.error("no pages")
     work = os.path.abspath(args.work)
     os.makedirs(work, exist_ok=True)
+    lock = open(os.path.join(work, "lock"), "w")    # two runs would pay twice
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(f"another normcheck is working in {work}")
     started = time.time()
 
     lines = []
@@ -280,25 +452,44 @@ def main():
             entry[0] += 1
 
     cache_file = os.path.join(work, "verdicts.json")
-    try:
-        with open(cache_file) as f:
-            cache = json.load(f)
-    except FileNotFoundError:
-        cache = {}
+    cache = load(cache_file, {})
     def save():
-        with open(cache_file, "w") as f:
-            json.dump(cache, f, ensure_ascii=False, indent=1)
+        store(cache_file, cache)
 
     found, notes = {}, []       # key -> error, and what the models did
+    if args.dry_run and args.judge:
+        known = cache.get(cache_name(args.judge), {})
+        todo = sum(k not in known for k in pairs)
+        waiting = sum(len(b["requests"]) for b in load(os.path.join(work, "batches.json"), []))
+        notes.append(f"Пробный прогон, модели ничего не отправлено: новых замен {todo} "
+                     f"из {len(pairs)}, запросов {-(-todo // BATCH)}"
+                     + (f"; в отправленных пакетах ждёт запросов: {waiting}." if waiting else "."))
     for model, part in ((args.judge, False), (args.verify, True)):
-        if not model or (part and not args.judge):
+        if args.dry_run or not model or (part and not args.judge):
             continue
         which = {k: pairs[k] for k in found} if part else pairs
-        asked, verdicts, usage = judge(model, which, cache, work, save)
+        if args.batch:
+            answer = judge_batch(model, which, cache, work, save, not args.no_wait,
+                                 args.max_requests)
+            if answer is None:
+                print(f"the batch is still running: run the same command again\n{work}")
+                return
+            asked, verdicts, unusable = answer
+            how = f"(Batch API); запросов без ответа {unusable}"
+        else:
+            asked, verdicts, usage = judge(model, which, cache, work, save)
+            how = f"; вызовов {usage['calls']}"
         found = {k: e for k, e in verdicts.items() if e}
-        notes.append(f"Модель {model}: замен {len(which)}, из них новых {asked}, отмечено "
-                     f"{len(found)}; вызовов {usage['calls']}, токенов {usage['input']} + "
-                     f"{usage['output']}, ${usage['usd']:.4f} по прайсу API.")
+        notes.append(f"Модель {model} {how}: замен {len(which)}, из них новых {asked}, "
+                     f"отмечено {len(found)}.".replace(" ;", ";"))
+
+    # the errors, the most frequent first
+    flagged = sorted(found, key=lambda k: -seen[k])
+    with open(os.path.join(work, "errors.tsv"), "w") as f:
+        for k in flagged:
+            source, new = pairs[k]
+            row = [str(seen[k]), source, new, found[k]["should"], found[k]["why"]]
+            f.write("\t".join(" ".join(c.split()) for c in row) + "\n")
 
     with open(os.path.join(work, "pairs.tsv"), "w") as f:
         for key, (source, new) in pairs.items():
@@ -311,10 +502,11 @@ def main():
     if args.judge:
         report += notes + ["", "## Ошибки по мнению модели", "",
                            "Модель может ошибаться и пропускать: проверять глазами.", "",
-                           "| в тексте | получилось | надо | почему |", "|---|---|---|---|"]
-        for key, e in found.items():
+                           "| раз | в тексте | получилось | надо | почему |", "|---|---|---|---|---|"]
+        for key in flagged:
             source, new = pairs[key]
-            report.append(f"| {cell(source)} | {cell(new)} | {cell(e['should'])} | "
+            e = found[key]
+            report.append(f"| {seen[key]} | {cell(source)} | {cell(new)} | {cell(e['should'])} | "
                           f"{cell(e['why'])} |")
         report.append("")
     report += ["## Найдено без модели (пропало или не прочитано)", "",
