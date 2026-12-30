@@ -58,6 +58,18 @@
       },
       "description": "__MSG_cmdPause__"
     },
+    "prev-paragraph": {
+      "suggested_key": {
+        "default": "Alt+Shift+Left"
+      },
+      "description": "__MSG_cmdPrev__"
+    },
+    "next-paragraph": {
+      "suggested_key": {
+        "default": "Alt+Shift+Right"
+      },
+      "description": "__MSG_cmdNext__"
+    },
     "stop": {
       "suggested_key": {
         "default": "Alt+Shift+X"

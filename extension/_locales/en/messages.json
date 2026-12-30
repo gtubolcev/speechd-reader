@@ -17,6 +17,18 @@
   "cmdPause": {
     "message": "Pause or resume"
   },
+  "cmdPrev": {
+    "message": "Previous paragraph"
+  },
+  "cmdNext": {
+    "message": "Next paragraph"
+  },
+  "popPrev": {
+    "message": "Previous paragraph (from the middle: to the start of this one)"
+  },
+  "popNext": {
+    "message": "Next paragraph"
+  },
   "cmdStop": {
     "message": "Stop reading"
   },

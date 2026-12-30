@@ -1,5 +1,5 @@
 :root { color-scheme: light dark; }
-body { font: 13px system-ui, sans-serif; width: 260px; margin: 10px; }
+body { font: 13px system-ui, sans-serif; width: 300px; margin: 10px; }
 button { font: inherit; padding: 5px 8px; }
 .row { display: flex; gap: 6px; margin-bottom: 6px; }
 .main { flex: 1; font-weight: 600; }

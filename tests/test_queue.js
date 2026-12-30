@@ -18,7 +18,7 @@ function slice(from, to) {
   return lines.slice(a, b).join("\n") + "\n";
 }
 const code =
-  lines.filter((l) => /^const (IN_FLIGHT|GROUP_SENTENCES|GROUP_CHARS|HEADING_PAUSE) /.test(l)).join("\n") +
+  lines.filter((l) => /^const (IN_FLIGHT|GROUP_SENTENCES|GROUP_CHARS|HEADING_PAUSE|SKIP_SETTLE) /.test(l)).join("\n") +
   "\n" + slice("const reader = {", "/* ---------- a small notice");
 
 function make(settings = {}) {
@@ -45,7 +45,7 @@ function make(settings = {}) {
   };
   const names = Object.keys(stubs);
   const api = new Function(...names, code +
-    "return {reader, start, stop, fill, onEvent, requeueLost};")(...names.map((n) => stubs[n]));
+    "return {reader, start, stop, fill, onEvent, requeueLost, skip};")(...names.map((n) => stubs[n]));
   return Object.assign(api, {sent, notices});
 }
 
@@ -141,6 +141,82 @@ async function main() {
     t.onEvent({event: "end", id: 1});
     await tick(800);
     assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(1), [["Section. H."]]);
+  }
+  // ⏭: the queued is dropped, the next paragraph after the presses settle
+  {
+    const t = make();
+    await t.start([["A1.", "A2."], ["B1."], ["C1."], ["D1."]]);
+    await t.skip(1);
+    assert(t.sent.some((m) => m.type === "skip"));
+    assert.strictEqual(speaks(t).length, 2);       // silent while settling
+    t.onEvent({event: "cancel", id: 1});           // of what was dropped
+    await t.skip(1);
+    await tick(400);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(2), [["C1."], ["D1."]]);
+    assert.strictEqual(t.sent.filter((m) => m.type === "skip").length, 1);
+  }
+  // presses that do not wait for each other add up
+  {
+    const t = make();
+    await t.start([["A1."], ["B1."], ["C1."], ["D1."]]);
+    await Promise.all([t.skip(1), t.skip(1), t.skip(1)]);
+    await tick(400);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(2), [["D1."]]);
+  }
+  // ⏮: first to the start of this paragraph, then to the one before; at the
+  // first one it stays; ⏭ at the last one does nothing
+  {
+    const t = make();
+    await t.start([["A1."], ["B1.", "B2.", "B3."]]);
+    t.onEvent({event: "end", id: 1});
+    t.onEvent({event: "mark", id: 2, part: 2});
+    const before = speaks(t).length;
+    await t.skip(1);
+    assert.strictEqual(speaks(t).length, before);
+    assert(!t.sent.some((m) => m.type === "skip"));
+    await t.skip(-1);
+    await tick(400);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(before), [["B1.", "B2.", "B3."]]);
+    await t.skip(-1);
+    await tick(400);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(before + 1),
+                           [["A1."], ["B1.", "B2.", "B3."]]);
+    await t.skip(-1);
+    await tick(400);
+    assert.deepStrictEqual(speaks(t).at(-2).parts, ["A1."]);
+  }
+  // paused: moves without speaking, the resume reads from there
+  {
+    const t = make();
+    await t.start([["A1."], ["B1."], ["C1."]]);
+    // as toggle-pause leaves it
+    t.reader.paused = true;
+    t.reader.queue.unshift(...t.reader.sent.flatMap((x) => x.ss.slice(x.at)));
+    t.reader.sent = [];
+    await t.skip(1);
+    await tick(400);
+    assert.strictEqual(speaks(t).length, 2);
+    t.reader.paused = false;
+    await t.fill(t.reader.generation);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(2), [["B1."], ["C1."]]);
+  }
+  // stop while settling, and ⏭ when not reading
+  {
+    const t = make();
+    await t.start([["A1."], ["B1."], ["C1."]]);
+    await t.skip(1);
+    t.stop();
+    await tick(400);
+    assert.strictEqual(speaks(t).length, 2);
+    assert.deepStrictEqual(await t.skip(1), {ok: false});
+  }
+  // over a heading: its pause is not waited for
+  {
+    const t = make();
+    await t.start([["A1."], Object.assign(["H."], {tagName: "H2"}), ["B1."]]);
+    await t.skip(1);
+    await tick(400);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(1), [["H."], ["B1."]]);
   }
   console.log("ok queue");
 }

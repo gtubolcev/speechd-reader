@@ -17,6 +17,18 @@
   "cmdPause": {
     "message": "Anhalten oder fortsetzen"
   },
+  "cmdPrev": {
+    "message": "Vorheriger Absatz"
+  },
+  "cmdNext": {
+    "message": "Nächster Absatz"
+  },
+  "popPrev": {
+    "message": "Vorheriger Absatz (aus der Mitte: an den Anfang dieses)"
+  },
+  "popNext": {
+    "message": "Nächster Absatz"
+  },
   "cmdStop": {
     "message": "Vorlesen beenden"
   },

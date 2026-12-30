@@ -75,5 +75,10 @@ the settings asks Firefox for the optional right to read all sites; then the
 panel and the buttons appear on every page by themselves. The text still
 goes only to Speech Dispatcher on this computer.
 
+⏮ and ⏭ on the panel and in the popup go to the previous and the next
+paragraph (heading, list item); ⏮ from the middle of a paragraph goes to its
+start first. Paused, they move without speaking.
+
 Shortcuts: Alt+Shift+R read, Alt+Shift+C choose, Alt+Shift+P pause,
-Alt+Shift+X stop.
+Alt+Shift+← and Alt+Shift+→ previous and next paragraph, Alt+Shift+X stop.
+Pause and the paragraph keys act on the tab that speaks, from any tab.

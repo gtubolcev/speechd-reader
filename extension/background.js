@@ -225,6 +225,13 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       broadcast();
     }
     return;
+  case "skip":        // to another paragraph: forget what is queued
+    if (tab !== null && tab === speakingTab) {
+      if (port)
+        port.postMessage({cmd: "stop"});
+      pending.clear();
+    }
+    return;
   case "done":        // the tab read to the end or gave up
     if (tab === speakingTab) {
       speakingTab = null;
@@ -238,6 +245,10 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   case "pause-any":
     if (speakingTab !== null)
       toTab(speakingTab, {type: "action", action: "toggle-pause"});
+    return;
+  case "skip-any":
+    if (speakingTab !== null && (msg.action === "prev" || msg.action === "next"))
+      toTab(speakingTab, {type: "action", action: msg.action});
     return;
   case "status":
     return Promise.resolve({speakingTab, lastError, paused, you: tab});
@@ -338,8 +349,13 @@ async function onCommand(command, tab) {
     return;
   if (command === "stop")
     return stopAll();
-  if (command === "pause")
-    return runInTab(tab.id, "toggle-pause");
+  // these act on the tab that speaks, from any tab
+  const action = {"pause": "toggle-pause", "prev-paragraph": "prev", "next-paragraph": "next"}[command];
+  if (action) {
+    if (speakingTab !== null)
+      return toTab(speakingTab, {type: "action", action});
+    return action === "toggle-pause" ? runInTab(tab.id, action) : undefined;
+  }
   if (command === "read-article" || command === "pick-element")
     runInTab(tab.id, command === "read-article" ? "auto" : "pick-element");
 }

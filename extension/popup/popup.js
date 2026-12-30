@@ -38,7 +38,8 @@ async function refresh() {
   const s = await run("state");
   if (!s || s.error)
     return;
-  $("pause").disabled = $("stop").disabled = !s.active;
+  for (const id of ["prev", "pause", "next", "stop"])
+    $(id).disabled = !s.active;
   $("pause").textContent = s.paused ? "▶" : "⏸";
   $("lang").value = s.lang || "";
   const bg = await browser.runtime.sendMessage({type: "status"});
@@ -91,7 +92,9 @@ const done = () => window.close();
 $("auto").onclick = async () => { const r = await run("auto"); if (r && r.ok) done(); };
 $("page").onclick = async () => { const r = await run("page"); if (r && r.ok) done(); };
 $("pick").onclick = async () => { await run("pick-element"); done(); };
+$("prev").onclick = () => run("prev");
 $("pause").onclick = async () => { await run("toggle-pause"); refresh(); };
+$("next").onclick = () => run("next");
 $("stop").onclick = async () => { await run("stop"); refresh(); };
 $("lang").onchange = async () => {
   await run("set-lang", {lang: $("lang").value});

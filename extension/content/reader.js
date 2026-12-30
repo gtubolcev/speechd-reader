@@ -36,6 +36,7 @@ const NOT_ARTICLE = "nav, aside, footer, header, menu, dialog, form, " +
 const MAX_SENTENCE = 400;     // longer runs are cut at a space
 const IN_FLIGHT = 2;          // utterances queued in speechd ahead
 const HEADING_PAUSE = 700;    // ms of silence before a heading
+const SKIP_SETTLE = 300;      // ms: ⏮ ⏭ pressed in a row move on in silence
 // an utterance: up to this many sentences of one paragraph, with an index
 // mark before each, so the module synthesizes the next sentence while the
 // last one plays and the normalizer sees them together
@@ -1780,6 +1781,8 @@ const reader = {
   generation: 0,
   requeue: 0,                   // timer: put lost sentences back
   rest: 0,                      // timer: the rest before a heading
+  jump: null,                   // unit ⏮ ⏭ is going to, being split
+  settle: 0,                    // timer: speak where ⏮ ⏭ arrived
   spoke: false,                 // something was sent since the start
   paused: false,
   active: false,
@@ -1796,6 +1799,9 @@ function stop(tell = true) {
   reader.paused = false;
   clearTimeout(reader.rest);
   reader.rest = 0;
+  clearTimeout(reader.settle);
+  reader.settle = 0;
+  reader.jump = null;
   reader.spoke = false;
   reader.units = [];
   reader.queue = [];
@@ -1818,7 +1824,6 @@ async function start(units) {
   reader.unit = 0;
   reader.active = true;
   panelUpdate();
-  const gen = reader.generation;
   let sample = "";
   for (const u of units) {
     if (sample.length >= 2000)
@@ -1826,10 +1831,11 @@ async function start(units) {
     sample += unitText(u).text + "\n";
   }
   const pageLang = await detect(sample, true);
-  if (gen !== reader.generation)
+  // stopped or started anew meanwhile (not by ⏮ ⏭, which keep the units)
+  if (reader.units !== units)
     return {ok: true, units: units.length};
   reader.pageLang = pageLang && (siteCorrections[pageLang] || pageLang);
-  await fill(gen);
+  await fill(reader.generation);
   return {ok: true, units: units.length};
 }
 
@@ -1852,27 +1858,33 @@ const SECTION_WORD = {ru: "Раздел", uk: "Розділ", be: "Раздзе�
                       de: "Abschnitt", fr: "Section", es: "Sección", it: "Sezione",
                       pt: "Seção", pl: "Rozdział", nl: "Sectie"};
 
+/* a unit cut into the sentences to speak */
+async function unitSentences(unit) {
+  const lang = await langOf(unit, unitText(unit).text);
+  const ss = fitSentences(sentencesOf(unit, lang), unit)
+             .map((s, n) => Object.assign(s, {unit, first: !n}));
+  const heading = ss.length && headingOf(unit);
+  if (heading) {
+    ss[0].rest = true;
+    const word = SECTION_WORD[(ss[0].lang || "").split(/[-_]/)[0].toLowerCase()];
+    if (sectionWord && word && heading.tagName !== "H1")
+      ss[0].text = `${word}. ${ss[0].text}`;
+  }
+  return ss;
+}
+
 /* keep IN_FLIGHT utterances in speechd */
 async function fill(gen) {
+  if (reader.jump !== null || reader.settle)
+    return;                       // skip calls again when it has arrived
   while (gen === reader.generation && !reader.paused && !reader.rest &&
          reader.sent.length < IN_FLIGHT) {
     if (!reader.queue.length) {
       if (reader.unit >= reader.units.length)
         break;
-      const unit = reader.units[reader.unit++];
-      const text = unitText(unit).text;
-      const lang = await langOf(unit, text);
+      const ss = await unitSentences(reader.units[reader.unit++]);
       if (gen !== reader.generation)
         return;
-      const ss = fitSentences(sentencesOf(unit, lang), unit)
-                 .map((s) => Object.assign(s, {unit}));
-      const heading = ss.length && headingOf(unit);
-      if (heading) {
-        ss[0].rest = true;
-        const word = SECTION_WORD[(ss[0].lang || "").split(/[-_]/)[0].toLowerCase()];
-        if (sectionWord && word && heading.tagName !== "H1")
-          ss[0].text = `${word}. ${ss[0].text}`;
-      }
       reader.queue.push(...ss);
       continue;
     }
@@ -1983,6 +1995,61 @@ function requeueLost(gen) {
   }
   reader.queue.unshift(...lost);
   fill(gen);
+}
+
+/* the unit being read, and whether it is still at its first sentence */
+function position() {
+  if (reader.jump !== null)
+    return {unit: reader.jump, first: true};
+  const x = reader.sent[0];
+  const s = x ? x.ss[x.at] : reader.queue[0];
+  return s ? {unit: reader.units.indexOf(s.unit), first: s.first}
+           : {unit: Math.max(reader.unit - 1, 0), first: true};
+}
+
+/* ⏮ ⏭: to the previous (@step -1) or the next (1) paragraph. Back from the
+ * middle of a paragraph goes to its start first, as a player does with a
+ * track; past the last paragraph there is nowhere to go. */
+async function skip(step) {
+  if (!reader.active)
+    return {ok: false};
+  const at = position();
+  let to = Math.max(step < 0 && !at.first ? at.unit : at.unit + step, 0);
+  if (to >= reader.units.length)
+    return {ok: true};
+  const gen = ++reader.generation;
+  clearTimeout(reader.requeue);
+  clearTimeout(reader.rest);
+  clearTimeout(reader.settle);
+  reader.requeue = reader.rest = reader.settle = 0;
+  // once for a row of presses: nothing is in speechd until they settle
+  if (reader.sent.length)
+    browser.runtime.sendMessage({type: "skip"}).catch(() => {});
+  reader.sent = [];
+  reader.queue = [];
+  reader.jump = to;
+  let ss = [];
+  // a unit with nothing to say is passed over
+  for (; to >= 0 && to < reader.units.length; to += step) {
+    ss = await unitSentences(reader.units[to]);
+    if (gen !== reader.generation)
+      return {ok: true};
+    if (ss.length)
+      break;
+  }
+  reader.jump = null;
+  reader.unit = to < 0 ? 0 : Math.min(to + 1, reader.units.length);
+  reader.queue = ss;
+  if (ss.length) {
+    ss[0].rest = false;           // asked for: no silence before a heading
+    show(ss[0]);
+  }
+  if (!reader.paused)
+    reader.settle = setTimeout(() => {
+      reader.settle = 0;
+      fill(gen);
+    }, SKIP_SETTLE);
+  return {ok: true};
 }
 
 /* ---------- which synthesizer and voice ---------- */
@@ -2428,9 +2495,9 @@ function tipHide() {
 function panelUpdate() {
   if (!panel.host)
     return;
-  const {pause, stopB} = panel.el;
+  const {prev, pause, next, stopB} = panel.el;
   const other = !reader.active && busy.speaking && !busy.own;
-  pause.disabled = stopB.disabled = !reader.active && !other;
+  prev.disabled = pause.disabled = next.disabled = stopB.disabled = !reader.active && !other;
   pause.textContent = (other ? busy.paused : reader.paused) ? "▶" : "⏸";
   panel.el.lang.value = langOverride || "";
 }
@@ -2504,6 +2571,15 @@ async function panelShow() {
     else
       browser.runtime.sendMessage({type: "pause-any"}).catch(() => {});
   });
+  // here, or in the tab that speaks
+  const move = (action) => {
+    if (reader.active)
+      act({action});
+    else
+      browser.runtime.sendMessage({type: "skip-any", action}).catch(() => {});
+  };
+  el.prev = panelButton("⏮", msg("popPrev"), () => move("prev"));
+  el.next = panelButton("⏭", msg("popNext"), () => move("next"));
   el.stopB = panelButton("⏹", msg("popStop"), () => {
     pickerEnd();
     if (reader.active)
@@ -2557,7 +2633,7 @@ async function panelShow() {
   speed.append("🐢", el.range, el.val, el.reset);
 
   const close = panelButton("✕", msg("panelClose"), panelHide, "close");
-  bar.append(grip, read, el.pause, el.stopB, pick, page, el.lang, el.gear, speed, close, el.tip);
+  bar.append(grip, read, el.prev, el.pause, el.next, el.stopB, pick, page, el.lang, el.gear, speed, close, el.tip);
   root.append(style, bar);
   panel.host = host;
   panel.root = root;
@@ -2614,6 +2690,9 @@ async function act(msg) {
   case "stop":
     stop();
     return {ok: true};
+  case "prev":
+  case "next":
+    return skip(msg.action === "prev" ? -1 : 1);
   case "toggle-pause":
     if (!reader.active)
       return {ok: false};
@@ -2627,6 +2706,8 @@ async function act(msg) {
       reader.requeue = 0;
       clearTimeout(reader.rest);
       reader.rest = 0;
+      clearTimeout(reader.settle);
+      reader.settle = 0;
       reader.queue.unshift(...reader.sent.flatMap((x) => x.ss.slice(x.at)));
       reader.sent = [];
     }
