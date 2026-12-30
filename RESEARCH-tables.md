@@ -49,11 +49,16 @@ other projects do with tables on Wikipedia is in `RESEARCH-wikipedia.md`.
 - Nothing was found in Russian on how to read a table aloud, only on table
   markup for screen readers.
 
-Not read, the sites asked for a CAPTCHA or a bot check:
+- **A table browser or a rewritten table.** Yesilada et al. 2004,
+  [Rendering tables in audio](https://doi.org/10.1145/1028630.1028635), only
+  the abstract (from OpenAlex): two approaches, a small table browser (EVITA)
+  to move about a table by ear, and a lineariser that rewrites a table so that
+  a screen reader reads it well.
+
+Not read, the site asked for a CAPTCHA:
 [Firefox support 1330415](https://support.mozilla.org/en-US/questions/1330415)
 (by the search summary: a wish to skip a table in reader view, the skip button
-only moved cell by cell) and Yesilada et al. 2004,
-[Rendering tables in audio](https://research.manchester.ac.uk/en/publications/rendering-tables-in-audio-the-interaction-of-structure-and-readin/).
+only moved cell by cell).
 
 ## Ideas for us (not agreed)
 
