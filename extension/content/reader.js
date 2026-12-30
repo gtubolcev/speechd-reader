@@ -945,7 +945,8 @@ function profileUnits() {
     return null;
   const accept = (t) => !t.parentElement.closest(profile.skip);
   const units = [...document.querySelectorAll(profile.read)]
-    .flatMap((el) => collectUnits(el, accept));
+    // a data table of the text itself; the tables around it lay out the site
+    .flatMap((el) => tablesAndCards(collectUnits(el, accept), el));
   return units.length ? units : null;
 }
 
@@ -1578,10 +1579,10 @@ function isDataTable(t) {
          t.textContent.replace(/\s+/g, " ").length < MAX_CELL * cells;
 }
 
-/* the outermost data table @el is in, or null */
-function dataTableOf(el) {
+/* the outermost data table @el is in, inside @within, or null */
+function dataTableOf(el, within) {
   let found = null;
-  for (let t = el.closest("table"); t; t = t.parentElement.closest("table"))
+  for (let t = el.closest("table"); t && within.contains(t); t = t.parentElement.closest("table"))
     if (isDataTable(t))
       found = t;
   return found;
@@ -1604,11 +1605,11 @@ function announce(el, words, more = "") {
 
 /* data tables are only named, unless the setting says to read them; a card
  * beside the text is named before it is read */
-function tablesAndCards(units) {
+function tablesAndCards(units, within = document.body) {
   const out = [];
   const seen = new Set();
   for (const u of units) {
-    const table = !readTables && dataTableOf(u.block);
+    const table = !readTables && dataTableOf(u.block, within);
     if (table) {
       if (!seen.has(table)) {
         seen.add(table);
