@@ -24,10 +24,10 @@
     "message": "Next paragraph"
   },
   "popPrev": {
-    "message": "Previous paragraph (from the middle: to the start of this one)"
+    "message": "Previous paragraph or table row (from the middle: to its start)"
   },
   "popNext": {
-    "message": "Next paragraph"
+    "message": "Next paragraph or table row"
   },
   "cmdStop": {
     "message": "Stop reading"

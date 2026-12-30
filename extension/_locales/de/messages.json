@@ -24,10 +24,10 @@
     "message": "Nächster Absatz"
   },
   "popPrev": {
-    "message": "Vorheriger Absatz (aus der Mitte: an den Anfang dieses)"
+    "message": "Vorheriger Absatz oder Tabellenzeile (aus der Mitte: an den Anfang)"
   },
   "popNext": {
-    "message": "Nächster Absatz"
+    "message": "Nächster Absatz oder Tabellenzeile"
   },
   "cmdStop": {
     "message": "Vorlesen beenden"

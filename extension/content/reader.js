@@ -1588,6 +1588,13 @@ function dataTableOf(el, within) {
   return found;
 }
 
+/* what ⏮ ⏭ step by: the row of a table of data or of a card, else the unit */
+function rowOf(unit) {
+  const tr = unit.block.closest("tr");
+  const table = tr && tr.closest("table");
+  return table && (table.closest(".infobox") || isDataTable(table)) ? tr : unit;
+}
+
 /*
  * A unit of our own words in place of, or before, the element @el; @words by
  * language, @more follows them. Null when @el has no text to stand on.
@@ -1998,26 +2005,44 @@ function requeueLost(gen) {
   fill(gen);
 }
 
-/* the unit being read, and whether it is still at its first sentence */
-function position() {
-  if (reader.jump !== null)
-    return {unit: reader.jump, first: true};
-  const x = reader.sent[0];
-  const s = x ? x.ss[x.at] : reader.queue[0];
-  return s ? {unit: reader.units.indexOf(s.unit), first: s.first}
-           : {unit: Math.max(reader.unit - 1, 0), first: true};
+/* where the row (or paragraph) of unit @i begins */
+function rowStart(i) {
+  const row = rowOf(reader.units[i]);
+  while (i > 0 && rowOf(reader.units[i - 1]) === row)
+    i--;
+  return i;
 }
 
-/* ⏮ ⏭: to the previous (@step -1) or the next (1) paragraph. Back from the
- * middle of a paragraph goes to its start first, as a player does with a
- * track; past the last paragraph there is nowhere to go. */
+/* the unit being read, and whether it is still at the start of its row */
+function position() {
+  if (reader.jump !== null)
+    return {unit: reader.jump, start: true};
+  const x = reader.sent[0];
+  const s = x ? x.ss[x.at] : reader.queue[0];
+  if (!s)
+    return {unit: Math.max(reader.unit - 1, 0), start: true};
+  const unit = reader.units.indexOf(s.unit);
+  // head: where ⏮ ⏭ arrived, past cells with nothing to say
+  return {unit, start: !!s.first && (!!s.head || rowStart(unit) === unit)};
+}
+
+/* ⏮ ⏭: to the previous (@step -1) or the next (1) paragraph, or row of a
+ * table. Back from the middle of one goes to its start first, as a player
+ * does with a track; past the last one there is nowhere to go. */
 async function skip(step) {
-  if (!reader.active)
+  if (!reader.active || !reader.units.length)
     return {ok: false};
   const at = position();
-  let to = Math.max(step < 0 && !at.first ? at.unit : at.unit + step, 0);
-  if (to >= reader.units.length)
-    return {ok: true};
+  let to = rowStart(at.unit);
+  if (step > 0) {
+    const row = rowOf(reader.units[to]);
+    while (to < reader.units.length && rowOf(reader.units[to]) === row)
+      to++;
+    if (to >= reader.units.length)
+      return {ok: true};
+  } else if (at.start && to > 0) {
+    to = rowStart(to - 1);
+  }
   const gen = ++reader.generation;
   clearTimeout(reader.requeue);
   clearTimeout(reader.rest);
@@ -2029,19 +2054,27 @@ async function skip(step) {
   reader.sent = [];
   reader.queue = [];
   reader.jump = to;
-  let ss = [];
-  // a unit with nothing to say is passed over
-  for (; to >= 0 && to < reader.units.length; to += step) {
-    ss = await unitSentences(reader.units[to]);
-    if (gen !== reader.generation)
-      return {ok: true};
+  // a unit with nothing to say (a dash in a cell) is passed over, and so is
+  // a row of nothing else
+  let ss = [], end = to;
+  while (to >= 0 && to < reader.units.length) {
+    const row = rowOf(reader.units[to]);
+    for (end = to; end < reader.units.length && rowOf(reader.units[end]) === row; end++) {
+      ss = await unitSentences(reader.units[end]);
+      if (gen !== reader.generation)
+        return {ok: true};
+      if (ss.length)
+        break;
+    }
     if (ss.length)
       break;
+    to = step > 0 ? end : to > 0 ? rowStart(to - 1) : -1;
   }
   reader.jump = null;
-  reader.unit = to < 0 ? 0 : Math.min(to + 1, reader.units.length);
+  reader.unit = ss.length ? end + 1 : to < 0 ? 0 : reader.units.length;
   reader.queue = ss;
   if (ss.length) {
+    ss[0].head = true;
     ss[0].rest = false;           // asked for: no silence before a heading
     show(ss[0]);
   }

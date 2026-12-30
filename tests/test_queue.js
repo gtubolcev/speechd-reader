@@ -35,6 +35,8 @@ function make(settings = {}) {
     document: {createRange: () => ({selectNodeContents() {}})},
     window: {innerHeight: 1000},
     detect: async () => "en", siteCorrections: {},
+    // units that share a row are cells of it
+    rowOf: (u) => u.row || u,
     // a unit with a tag name is a heading
     headingOf: (u) => u.tagName ? u : null,
     sectionWord: !!settings.sectionWord,
@@ -217,6 +219,37 @@ async function main() {
     await t.skip(1);
     await tick(400);
     assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(1), [["H."], ["B1."]]);
+  }
+  // in a table ⏮ ⏭ step by rows; a cell with nothing to say is passed over
+  {
+    const t = make();
+    const cell = (row, ...ss) => Object.assign(ss, {row});
+    await t.start([["P."], cell(1, "A1."), cell(1, "A2."), cell(2), cell(2, "B2."),
+                   cell(3), cell(4, "D1."), cell(4, "D2."), ["Q."]]);
+    const after = async (step) => {
+      const n = speaks(t).length;
+      await t.skip(step);
+      await tick(400);
+      return speaks(t).slice(n).map((m) => m.parts[0])[0];
+    };
+    assert.strictEqual(await after(1), "A1.");
+    assert.strictEqual(await after(1), "B2.");     // the empty first cell
+    assert.strictEqual(await after(1), "D1.");     // the empty row
+    assert.strictEqual(await after(1), "Q.");
+    assert.strictEqual(await after(-1), "D1.");
+    assert.strictEqual(await after(-1), "B2.");    // back over the empty row
+    assert.strictEqual(await after(-1), "A1.");    // not B2. again
+    assert.strictEqual(await after(-1), "P.");
+    // from the second cell back to the start of the row
+    assert.strictEqual(await after(1), "A1.");
+    t.onEvent({event: "end", id: t.reader.sent[0].id});
+    await tick();
+    assert.strictEqual(t.reader.sent[0].ss[0].text, "A2.");
+    assert.strictEqual(await after(-1), "A1.");
+    // and ⏭ from the second cell to the next row
+    t.onEvent({event: "end", id: t.reader.sent[0].id});
+    await tick();
+    assert.strictEqual(await after(1), "B2.");
   }
   console.log("ok queue");
 }
