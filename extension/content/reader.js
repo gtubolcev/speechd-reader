@@ -467,6 +467,21 @@ function markOf(node, block, before, marks) {
   return mark && {note: mark.note, text: ""};
 }
 
+const oneLine = (t) => t.replace(/\s+/g, " ").trim();
+
+/* hidden from screen readers only because a link beside it says the same: the
+ * title of a card under a link laid over the card (Wix) */
+function saidByLink(el) {
+  if (el.getAttribute("aria-hidden") !== "true" || !(el instanceof HTMLElement))
+    return false;
+  const text = oneLine(el.textContent);
+  for (let e = el.parentElement, up = 0; text && e && up < 4; e = e.parentElement, up++)
+    if ([...e.querySelectorAll("a[aria-label]")]
+        .some((a) => oneLine(a.getAttribute("aria-label")) === text))
+      return true;
+  return false;
+}
+
 /*
  * Units: runs of text nodes sharing their nearest block element, in
  * document order. @accept(textNode) filters nodes; @range clips to a range.
@@ -480,7 +495,7 @@ function collectUnits(root, accept, range) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(n) {
       if (n.nodeType === Node.ELEMENT_NODE) {
-        if (n.matches(SKIP) || n.matches(TRANSCRIPTION))
+        if (n.matches(SKIP) && !saidByLink(n) || n.matches(TRANSCRIPTION))
           return NodeFilter.FILTER_REJECT;
         if (n.tagName === "BR")
           return NodeFilter.FILTER_ACCEPT;
@@ -973,12 +988,40 @@ const elsewhere = (a) => /^https?:/.test(a.href) &&
 
 const READ_MORE = new RegExp("\\b(read|more|continue|learn|details|full story|watch|view)\\b|" +
                              "weiter|mehr|lesen|далее|дальше|подробнее|читать|смотреть|→|»", "iu");
+// a link that may name the item after these words: "Read more: The December Issue"
+const MORE_LINK = /^(read more|continue reading|weiterlesen|читать (дальше|далее|полностью))(?![\p{L}])/iu;
+const commentLink = (a) => /comment/i.test((a.getAttribute("class") || "") + a.hash);
 
 /* a link to the whole of an item: said to be so, or lying empty over the card */
 function leadsOn(a) {
   const text = a.textContent.trim();
-  return elsewhere(a) && text.length < 30 &&
-         (text ? READ_MORE.test(text) : !a.querySelector("img"));
+  if (!elsewhere(a))
+    return false;
+  if (!text)
+    return !a.querySelector("img");
+  return text.length < 30 ? READ_MORE.test(text) : MORE_LINK.test(text);
+}
+
+/*
+ * The title of a card whose link has none of its own, only the label for
+ * screen readers: the element that shows the text of the label. None in a card
+ * with a heading, which heads it.
+ */
+function labelled(a) {
+  const label = oneLine(a.getAttribute("aria-label") || "");
+  if (label.length < 20 || wordCount(label) < 3 || oneLine(a.textContent).length >= 20 ||
+      !elsewhere(a))
+    return null;
+  for (let e = a.parentElement; e && e !== document.body; e = e.parentElement) {
+    if ([...e.querySelectorAll("a[href]")].some((x) => x.href !== a.href) ||
+        e.querySelector("h1, h2, h3, h4, h5"))
+      return null;
+    const found = [...e.querySelectorAll("*")]
+      .find((x) => !x.contains(a) && oneLine(x.textContent) === label);
+    if (found)
+      return found;
+  }
+  return null;
 }
 
 /* what may head an item: a heading, or a link of a phrase's length on a line
@@ -988,10 +1031,17 @@ function titles() {
   for (const el of document.body.querySelectorAll("h1, h2, h3, h4, h5, a[href]")) {
     if (el.closest(OUTSIDE))
       continue;
-    const text = el.textContent.replace(/\s+/g, " ").trim();
+    const text = oneLine(el.textContent);
     let href = null;
+    const shown = el.tagName === "A" && labelled(el);
+    if (shown) {
+      if (visible(shown))
+        found.push({el: shown, href: el.href});
+      continue;
+    }
     if (el.tagName === "A") {
       if (!elsewhere(el) || text.length < 20 || wordCount(text) < 3 ||
+          MORE_LINK.test(text) || commentLink(el) ||
           el.closest("h1, h2, h3, h4, h5") || el.querySelector("h1, h2, h3, h4, h5") ||
           text.length < 0.8 * blockOf(el).textContent.replace(/\s+/g, " ").trim().length)
         continue;
@@ -1058,15 +1108,30 @@ function listItems() {
   return items.filter((i) => Math.max(count.get(i.kind), count.get(i.wrap) || 0) >= MIN_ITEMS);
 }
 
+// an author named in a box of its own: "Von Martina Kix", "Ein Interview von …",
+// "Aus Hamburg berichtet …"
+const NAME = "\\p{Lu}[\\p{L}.'’-]*";
+const AUTHOR = new RegExp("^([Ee]ine? [\\p{L}-]+ von|[Aa]ufgezeichnet von|[Aa]us [\\p{L}-]+ berichte[nt]|" +
+  `[Vv]on|[Bb]y) ${NAME}(,? (und |and |& )?((von|van|de|der|den|zu|da|del) )*${NAME})+$`, "u");
+
 /* a line under a title that is not its text: an author, a date, a category */
 const BYLINE = /^(by|written by|posted|von|автор|read more|weiterlesen|читать)(?![\p{L}])/iu;
+
+// a line that starts with the day and the time: "28 December 08:47 PM EST - …"
+const DATELINE = /^(\d{1,2}\.? \p{L}+\.?|\p{Lu}\p{Ll}+\.? \d{1,2}),?( \d{4})?,?( at| в)? \d{1,2}:\d{2}(?!\d)/u;
 
 /* the title of an item and the text under it: no category, author, date or
  * buttons */
 function itemText({el, title}) {
-  const units = storyText(el, title).filter((u) => {
+  const all = oneLine(title.textContent);
+  // not the author named within or beside the title
+  const accept = (t) => {
+    const own = oneLine(t.parentElement.textContent);
+    return own === all || !AUTHOR.test(own);
+  };
+  const units = storyText(el, title, accept).filter((u) => {
     const text = unitText(u).text.trim();
-    if (BYLINE.test(text) && wordCount(text) < 8)
+    if (BYLINE.test(text) && wordCount(text) < 8 || DATELINE.test(text) && wordCount(text) < 20)
       return false;
     if (u.block.closest("h2, h3, h4, h5, h6"))
       return true;
@@ -1077,7 +1142,7 @@ function itemText({el, title}) {
     return words >= 6;
   });
   // a link round a whole teaser brings its labels ("Video") along
-  let head = collectUnits(title);
+  let head = collectUnits(title, accept);
   if (head.some((u) => wordCount(unitText(u).text) >= 3))
     head = head.filter((u) => wordCount(unitText(u).text) >= 2);
   return [...head, ...units];
@@ -1143,7 +1208,8 @@ const OUTSIDE = "nav, aside, footer, [role='navigation'], [role='complementary']
 /* what a story in a list carries besides its text */
 const STORY_EXTRA = "header, footer, nav, aside, time, button";
 const STORY_EXTRA_CLASS = new RegExp("(^|[-_\\s])(meta|tags?|sign|author|byline|date|share|footer|" +
-  "toolbar|actions|rating|votes?|comments?|group|stats|hubs|labels|readmore)([-_\\s]|$)", "i");
+  "toolbar|actions|rating|votes?|comments?|group|stats|hubs|labels|readmore|category|categories|" +
+  "article-info)([-_\\s]|$)", "i");
 
 const textLength = (units) => units.reduce((n, u) => n + unitText(u).text.trim().length, 0);
 
@@ -1163,9 +1229,9 @@ function leadsAway(h) {
 
 /* the text of the story in @el under its heading @h: no signature, tags or
  * "read more" */
-function storyText(el, h) {
+function storyText(el, h, accept) {
   const units = collectUnits(el, (t) => {
-    if (h.contains(t.parentElement))
+    if (h.contains(t.parentElement) || accept && !accept(t))
       return false;
     for (let e = t.parentElement; e && e !== el; e = e.parentElement)
       // (the classes of a wrapper of the whole story say nothing: tag-news)
@@ -1356,6 +1422,16 @@ function datedEntries(article) {
   return tablesAndCards(units);
 }
 
+/* a link on a line of its own to the whole article or to its comments, or the
+ * box of its author and category (Joomla): not a part of the text */
+function beside(el) {
+  if (el.closest(".article-info"))
+    return true;
+  const a = el.closest("a[href]");
+  return !!a && (MORE_LINK.test(oneLine(a.textContent)) || commentLink(a)) &&
+         oneLine(blockOf(a).textContent) === oneLine(a.textContent);
+}
+
 function readabilityUnits() {
   const live = [];
   const index = new WeakMap();
@@ -1418,7 +1494,7 @@ function readabilityUnits() {
   };
   let units = collectUnits(document.body, (t) => {
     // "Main article: …", "See also: …" above a section
-    if (t.parentElement.closest(HATNOTE))
+    if (t.parentElement.closest(HATNOTE) || beside(t.parentElement))
       return false;
     const n = texts.get(t.nodeValue) || 0;
     const parentKept = kept.has(index.get(t.parentElement));
