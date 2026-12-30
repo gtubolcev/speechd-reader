@@ -49,23 +49,30 @@ other projects do with tables on Wikipedia is in `RESEARCH-wikipedia.md`.
 - Nothing was found in Russian on how to read a table aloud, only on table
   markup for screen readers.
 
-- **A table browser or a rewritten table.** Yesilada et al. 2004,
-  [Rendering tables in audio](https://doi.org/10.1145/1028630.1028635), only
-  the abstract (from OpenAlex): two approaches, a small table browser (EVITA)
-  to move about a table by ear, and a lineariser that rewrites a table so that
-  a screen reader reads it well.
-
-Not read, the site asked for a CAPTCHA:
-[Firefox support 1330415](https://support.mozilla.org/en-US/questions/1330415)
-(by the search summary: a wish to skip a table in reader view, the skip button
-only moved cell by cell).
+- **The shape of a table does not say how to read it.** Yesilada et al. 2004,
+  [Rendering tables in audio](https://doi.org/10.1145/1028630.1028635). Two
+  tables of the same shape need different reading: a list of words with their
+  pronunciation is fine row by row; "advantages | disadvantages" read row by
+  row is nearly impossible to follow (it is two lists side by side). Empty
+  cells make a listener lose the column. Their table browser EVITA moves by
+  cell, row and column and tells on request the caption, the size and the
+  headers; in a pilot (9 sighted, 1 visually impaired, synthetic speech)
+  users liked choosing a cell by the header names better than by numbers.
+  Their other way, rewriting a table as a list to suit its purpose, was not
+  evaluated.
+- **The same complaint about Firefox's own reader.**
+  [Support thread 1330415](https://support.mozilla.org/en-US/questions/1330415),
+  2021: in an 11x4 table of numbers "Forward" went to the next cell and getting
+  to the end was clunky; asked for a way to skip a table or to start from a
+  chosen place.
 
 ## Ideas for us (not agreed)
 
 Today a table that is read goes cell by cell without headers.
 
 1. A row as one phrase with the column names, the first column without one;
-   short pauses inside a row, a longer one between rows.
+   short pauses inside a row, a longer one between rows. Tables that are lists
+   side by side (long texts, no row headers) are read column by column.
 2. At the start the caption, the size and the column names; "end of table" at
    the end.
 3. A button or key to leave the table.
