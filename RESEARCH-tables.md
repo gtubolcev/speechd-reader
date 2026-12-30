@@ -78,3 +78,5 @@ Today a table that is read goes cell by cell without headers.
 3. A button or key to leave the table.
 4. "Table skipped" says the caption and the number of rows.
 5. A setting: column names always / only for wide tables / never.
+6. To try later: a table browser like EVITA, moving by cell, row and column,
+   with the caption, size and headers on request.
