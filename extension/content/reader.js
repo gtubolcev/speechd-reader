@@ -386,11 +386,33 @@ function wordsLang(el, block) {
 const NOTE_WORD = {ru: "Сноска", uk: "Виноска", en: "Note", de: "Anmerkung",
                    fr: "Note", es: "Nota", it: "Nota", pt: "Nota"};
 
+const NOTE_PLURAL = {ru: "Сноски", uk: "Виноски"};
+
 const MORE_NOTES = {ru: "И другие сноски", uk: "Та інші виноски", en: "And more notes",
                     de: "Und weitere Anmerkungen", fr: "Et d’autres notes",
                     es: "Y más notas", it: "E altre note", pt: "E mais notas"};
 
-/* "[1][2]" -> " (Сноска 1) (Сноска 2)"; with a capital letter, so that the
+/*
+ * The word is said once for a run of notes: " (Note 9)" then " (Note 10)"
+ * become " (Note 9" and ", 10)". Returns that pair, or null if @said does not
+ * continue @prev. @prev may be such a ", 10)" itself.
+ */
+function joinNotes(prev, said, lang) {
+  const word = NOTE_WORD[lang];
+  if (!word)
+    return null;
+  const words = [word, NOTE_PLURAL[lang] || word].join("|");
+  const number = "(?:[\\d\\s,–—-]+|\\p{L})";
+  const head = prev.match(new RegExp(`^(.*\\()(?:${words}) (${number}(?:, ${number})*)\\)$`, "su"));
+  const tail = said.match(new RegExp(`^ \\((?:${words}) (${number}(?:, ${number})*)\\)$`, "u"));
+  const more = new RegExp(`^(, ${number}(?:, ${number})*)\\)$`, "u").exec(prev);
+  if (!tail || !(head || more))
+    return null;
+  return [head ? `${head[1]}${NOTE_PLURAL[lang] || word} ${head[2]}` : more[1],
+          `, ${tail[1]})`];
+}
+
+/* "[1][2]" -> " (Сноски 1, 2)"; with a capital letter, so that the
  * sentence before ends where it did */
 function spokenNote(t, lang) {
   const word = NOTE_WORD[lang] || "";
@@ -403,7 +425,10 @@ function spokenNote(t, lang) {
     if (word && /^([\d\s,–—-]+|\p{L})$/u.test(inner))
       return ` (${word} ${inner})`;
     return ` (${inner[0].toUpperCase()}${inner.slice(1)})`;
-  }).join("");
+  }).reduce((all, said) => {
+    const joined = joinNotes(all, said, lang);
+    return joined ? joined.join("") : all + said;
+  }, "");
 }
 
 /* a pause between a word and its note, as if the word ended a phrase */
@@ -581,13 +606,33 @@ function collectUnits(root, accept, range) {
       // the words stand for all of the formula, apart from what is beside it
       cur.parts.push({node: ends[0], lastNode: ends[1], start: 0, len: ends[0].length,
                       text: ` ${mark.text} `});
-    else
-      cur.parts.push(mark ? {node: n, start, text: mark.text, len: text.length, note: mark.note}
-                          : {node: n, start, text});
+    else if (mark) {
+      const said = mark.note && mark.text ?
+        continueNotes(cur.parts, mark.text, wordsLang(at, block)) : mark.text;
+      cur.parts.push({node: n, start, text: said, len: text.length, note: mark.note});
+    } else
+      cur.parts.push({node: n, start, text});
   }
   if (cur && !cur.parts.every((p) => !p.text.trim()))
     units.push(cur);
   return units;
+}
+
+/* if only space lies between the last note of @parts and the one to come,
+ * say the word once; returns the text of the new one */
+function continueNotes(parts, said, lang) {
+  let i = parts.length - 1;
+  while (i >= 0 && !parts[i].text.trim())
+    i--;
+  if (i < 0 || !parts[i].note)
+    return said;
+  const joined = joinNotes(parts[i].text, said, lang);
+  if (!joined)
+    return said;
+  parts[i].text = joined[0];
+  for (const p of parts.slice(i + 1))
+    p.text = "";
+  return joined[1];
 }
 
 /* text of a unit plus a map from its offsets back to DOM positions */

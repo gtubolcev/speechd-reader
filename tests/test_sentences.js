@@ -53,7 +53,9 @@ assert.deepStrictEqual(sentences("Amnesty International Архивировано
 const c = src.indexOf("const NOTE_WORD");
 const d = src.indexOf("const POWER_WORDS");
 const spokenNote = new Function(src.slice(c, d) + "return spokenNote;")();
-assert.strictEqual(spokenNote("[1][2][…]", "ru"), " (Сноска 1) (Сноска 2) (И другие сноски)");
+assert.strictEqual(spokenNote("[9][10][11]", "en"), " (Note 9, 10, 11)");
+assert.strictEqual(spokenNote("[9][citation needed]", "en"), " (Note 9) (Citation needed)");
+assert.strictEqual(spokenNote("[1][2][…]", "ru"), " (Сноски 1, 2) (И другие сноски)");
 assert.strictEqual(spokenNote("[...]", "en"), " (And more notes)");
 assert.strictEqual(spokenNote("[…]", ""), "");
 
@@ -64,6 +66,17 @@ assert.strictEqual(noteAfter("«Волга»\n", " (Сноска 1)"), ", (Сн�
 assert.strictEqual(noteAfter("известен.", " (Сноска 3)"), " (Сноска 3)");
 assert.strictEqual(noteAfter("слова (Сноска 1)", " (Сноска 2)"), " (Сноска 2)");
 assert.strictEqual(noteAfter("слово", ""), "");
+
+// notes in boxes of their own: the word once
+const e = src.indexOf("function continueNotes");
+const f = src.indexOf("/* text of a unit plus a map");
+const continueNotes = new Function(src.slice(c, d) + src.slice(e, f) + "return continueNotes;")();
+const parts = [{text: "blunting."}, {text: " (Note 9)", note: true}, {text: "", note: true}];
+parts.push({text: continueNotes(parts, " (Note 10)", "en"), note: true});
+parts.push({text: " "});
+parts.push({text: continueNotes(parts, " (Note 11)", "en"), note: true});
+assert.strictEqual(parts.map((p) => p.text).join(""), "blunting. (Note 9, 10, 11)");
+assert.strictEqual(continueNotes([{text: "a (Note 1) b"}], " (Note 2)", "en"), " (Note 2)");
 
 console.log("ok sentences");
 
