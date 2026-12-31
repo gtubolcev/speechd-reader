@@ -13,8 +13,9 @@ const IDLE_DISCONNECT_MS = 5 * 60 * 1000;
 
 let port = null;
 let speakingTab = null;      // tab id whose utterances are in the host
+let speakingFrame = 0;       // and the frame of it that reads; 0: the page
 let nextId = 1;
-const pending = new Map();   // host id -> {tab, id (the tab's own)}
+const pending = new Map();   // host id -> {tab, frame, id (the frame's own)}
 const asking = new Map();    // host id -> answer(), questions about the voice
 const ASK_TIMEOUT_MS = 10000;
 let idleTimer = null;
@@ -25,7 +26,8 @@ let paused = false;          // the speaking tab is paused
 async function broadcast() {
   for (const t of await browser.tabs.query({}).catch(() => []))
     browser.tabs.sendMessage(t.id, {type: "busy", speaking: speakingTab !== null,
-                                    own: t.id === speakingTab, paused}, {frameId: 0})
+                                    own: t.id === speakingTab && speakingFrame === 0,
+                                    paused}, {frameId: 0})
       .catch(() => {});
 }
 
@@ -38,8 +40,8 @@ function hostPort() {
     const err = p.error ? p.error.message : "the speech host quit";
     port = null;
     lastError = err;
-    for (const {tab, id} of pending.values())
-      toTab(tab, {type: "event", event: "error", id, message: err});
+    for (const {tab, frame, id} of pending.values())
+      toTab(tab, {type: "event", event: "error", id, message: err}, frame);
     pending.clear();
     for (const answer of [...asking.values()])
       answer({error: err});
@@ -63,8 +65,14 @@ function touch() {
   }, IDLE_DISCONNECT_MS);
 }
 
-function toTab(tab, msg) {
-  browser.tabs.sendMessage(tab, msg, {frameId: 0}).catch(() => {});
+function toTab(tab, msg, frame = 0) {
+  browser.tabs.sendMessage(tab, msg, {frameId: frame}).catch(() => {});
+}
+
+/* to the frame that reads */
+function toReader(msg) {
+  if (speakingTab !== null)
+    toTab(speakingTab, msg, speakingFrame);
 }
 
 function onHostMessage(msg) {
@@ -87,7 +95,8 @@ function onHostMessage(msg) {
     return;
   if (msg.event !== "begin" && msg.event !== "mark")
     pending.delete(msg.id);
-  toTab(p.tab, {type: "event", event: msg.event, id: p.id, part: msg.part, message: msg.message});
+  toTab(p.tab, {type: "event", event: msg.event, id: p.id, part: msg.part, message: msg.message},
+        p.frame);
   touch();
 }
 
@@ -112,22 +121,24 @@ function askVoice(lang) {
   });
 }
 
-/* @except: the tab that asked, which has stopped already */
+/* @except: the frame of the speaking tab that asked, which has stopped
+ * already */
 function stopAll(except = null) {
   if (port)
     port.postMessage({cmd: "stop"});
   // the host answers with cancel events, which the tab would take for
   // "speechd dropped this one, go on": tell it to stop instead
-  const tabs = new Set([...pending.values()].map((p) => p.tab));
+  const readers = new Map([...pending.values()].map((p) => [p.tab + " " + p.frame, p]));
   if (speakingTab !== null)
-    tabs.add(speakingTab);
+    readers.set(speakingTab + " " + speakingFrame, {tab: speakingTab, frame: speakingFrame});
   pending.clear();
   const was = speakingTab;
   speakingTab = null;
+  speakingFrame = 0;
   paused = false;
-  tabs.delete(except);
-  for (const tab of tabs)
-    toTab(tab, {type: "stopped"});
+  for (const {tab, frame} of readers.values())
+    if (!except || except.tab !== tab || except.frame !== frame)
+      toTab(tab, {type: "stopped"}, frame);
   if (was !== null)
     broadcast();
 }
@@ -186,37 +197,42 @@ function openOptions() {
 
 browser.runtime.onMessage.addListener((msg, sender) => {
   const tab = sender.tab ? sender.tab.id : null;
+  const frame = sender.frameId || 0;
+  const reading = tab !== null && tab === speakingTab && frame === speakingFrame;
   switch (msg && msg.type) {
   case "speak": {
     if (tab === null || !Array.isArray(msg.parts))
       return;
-    if (speakingTab !== null && speakingTab !== tab) {
+    if (speakingTab !== null && !reading) {
       stopAll();
     }
-    if (speakingTab !== tab) {
+    if (speakingTab === null) {
       speakingTab = tab;
+      speakingFrame = frame;
       paused = false;
       broadcast();
     }
     const id = nextId++;
-    pending.set(id, {tab, id: msg.id});
+    pending.set(id, {tab, frame, id: msg.id});
     try {
       hostPort().postMessage({cmd: "speak", id, parts: msg.parts, lang: msg.lang || null});
     } catch (e) {
       pending.delete(id);
-      toTab(tab, {type: "event", event: "error", id: msg.id, message: String(e)});
+      toTab(tab, {type: "event", event: "error", id: msg.id, message: String(e)}, frame);
     }
     touch();
     return;
   }
-  case "stop":
-    if (tab === null || tab === speakingTab)
-      stopAll(tab);
+  case "stop":        // from the page it also stops a frame of it
+    if (tab === null)
+      stopAll();
+    else if (tab === speakingTab && (reading || frame === 0))
+      stopAll({tab, frame});
     return;
   case "pause":
   case "resume":
     // the tab cancels on pause and speaks the sentences again on resume
-    if (tab === null || tab === speakingTab) {
+    if (tab === null || reading) {
       if (msg.type === "pause" && port) {
         port.postMessage({cmd: "stop"});
         pending.clear();      // their cancel events mean nothing to the tab
@@ -226,15 +242,16 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     }
     return;
   case "skip":        // to another paragraph: forget what is queued
-    if (tab !== null && tab === speakingTab) {
+    if (reading) {
       if (port)
         port.postMessage({cmd: "stop"});
       pending.clear();
     }
     return;
   case "done":        // the tab read to the end or gave up
-    if (tab === speakingTab) {
+    if (reading) {
       speakingTab = null;
+      speakingFrame = 0;
       paused = false;
       broadcast();
     }
@@ -243,15 +260,22 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     stopAll();
     return;
   case "pause-any":
-    if (speakingTab !== null)
-      toTab(speakingTab, {type: "action", action: "toggle-pause"});
+    toReader({type: "action", action: "toggle-pause"});
     return;
   case "skip-any":
-    if (speakingTab !== null && (msg.action === "prev" || msg.action === "next"))
-      toTab(speakingTab, {type: "action", action: msg.action});
+    if (msg.action === "prev" || msg.action === "next")
+      toReader({type: "action", action: msg.action});
+    return;
+  case "frame-lang":
+    if (tab === speakingTab && speakingFrame !== 0)
+      toReader({type: "action", action: "set-lang", lang: msg.lang});
+    return;
+  case "read-frame":
+    if (tab !== null && frame === 0)
+      return readFrame(tab, msg);
     return;
   case "status":
-    return Promise.resolve({speakingTab, lastError, paused, you: tab});
+    return Promise.resolve({speakingTab, speakingFrame, lastError, paused, you: tab});
   case "voice":
     return askVoice(msg.lang);
   case "options":
@@ -287,7 +311,61 @@ async function inject(tab) {
   });
 }
 
+/*
+ * A page that is one big frame: go into the frames we may enter and let the
+ * one with the most text read. activeTab enters only frames of the page's
+ * own site; others need the right to all sites (@blocked: offer that).
+ */
+const MIN_FRAME_TEXT = 200;  // characters; less is a player or an ad
+
+async function readFrame(tab, {action, length, lang}) {
+  let best = null, most = Math.max(length, MIN_FRAME_TEXT);
+  try {
+    const found = await browser.scripting.executeScript({
+      target: {tabId: tab, allFrames: true}, func: () => typeof window.__speechdReader === "object",
+    });
+    for (const {frameId, result} of found) {
+      if (!frameId)
+        continue;
+      try {
+        if (!result) {
+          const target = {tabId: tab, frameIds: [frameId]};
+          await browser.scripting.insertCSS({target, files: ["content/reader.css"]});
+          await browser.scripting.executeScript({target, files: ["lib/Readability.js", "content/reader.js"]});
+        }
+        const n = await browser.tabs.sendMessage(tab, {type: "action", action: "measure", of: action}, {frameId});
+        if (n > most) {
+          most = n;
+          best = frameId;
+        }
+      } catch (e) {
+        // gone meanwhile, or not to be scripted
+      }
+    }
+  } catch (e) {
+    // no frame to be entered
+  }
+  if (best === null)
+    return {ok: false, blocked: !(await browser.permissions.contains(ALL_SITES))};
+  return browser.tabs.sendMessage(tab, {type: "action", action, lang}, {frameId: best});
+}
+
+/* what the popup and the keys do goes to the frame that reads */
+const READER_ACTIONS = ["state", "toggle-pause", "prev", "next", "stop", "voice", "set-lang"];
+
 async function runInTab(tab, action, extra = {}) {
+  if (tab === speakingTab && speakingFrame !== 0 && READER_ACTIONS.includes(action)) {
+    try {
+      const msg = Object.assign({type: "action", action}, extra);
+      const r = await browser.tabs.sendMessage(tab, msg, {frameId: speakingFrame});
+      // the page keeps the language for the next reading
+      if (action === "set-lang")
+        browser.tabs.sendMessage(tab, msg, {frameId: 0}).catch(() => {});
+      return r;
+    } catch (e) {
+      // the frame is gone: ask the page
+    }
+  }
   // the popup asks for the state often: never inject only for that
   if (action === "state") {
     try {
@@ -353,7 +431,7 @@ async function onCommand(command, tab) {
   const action = {"pause": "toggle-pause", "prev-paragraph": "prev", "next-paragraph": "next"}[command];
   if (action) {
     if (speakingTab !== null)
-      return toTab(speakingTab, {type: "action", action});
+      return toReader({type: "action", action});
     return action === "toggle-pause" ? runInTab(tab.id, action) : undefined;
   }
   if (command === "read-article" || command === "pick-element")

@@ -21,6 +21,13 @@ const code =
   lines.filter((l) => /^const (IN_FLIGHT|GROUP_SENTENCES|GROUP_CHARS|HEADING_PAUSE|SKIP_SETTLE) /.test(l)).join("\n") +
   "\n" + slice("const reader = {", "/* ---------- a small notice");
 
+// not in a frame: its own top
+function topWindow() {
+  const w = {innerHeight: 1000};
+  w.top = w;
+  return w;
+}
+
 function make(settings = {}) {
   const sent = [], notices = [];
   const browser = {
@@ -33,7 +40,7 @@ function make(settings = {}) {
     hlSentence: {clear() {}, add() {}}, hlBlock: {clear() {}, add() {}},
     panelUpdate() {}, tipRefresh() {}, notice: (t) => notices.push(t),
     document: {createRange: () => ({selectNodeContents() {}})},
-    window: {innerHeight: 1000},
+    window: topWindow(),
     detect: async () => "en", siteCorrections: {},
     // units that share a row are cells of it
     rowOf: (u) => u.row || u,

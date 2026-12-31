@@ -55,6 +55,12 @@
   "nothingToRead": {
     "message": "Nothing to read here"
   },
+  "textInFrame": {
+    "message": "The text of this page is in a frame from another site. To read it in place, turn on “On all sites by itself” in the extension's settings."
+  },
+  "frameOpen": {
+    "message": "Open the frame"
+  },
   "speechFailed": {
     "message": "Speech failed"
   },
@@ -150,6 +156,12 @@
   },
   "optLinksHint": {
     "message": "A link with words instead of the address is read as those words. With a length limit, “https://” and “www.” are left out."
+  },
+  "optFrames": {
+    "message": "Read text in frames (iframe)"
+  },
+  "optFramesHint": {
+    "message": "When one frame is nearly the whole page, as in Hugging Face Spaces. A frame from another site is read in place only with “On all sites by itself” on."
   },
   "optPages": {
     "message": "On pages"

@@ -346,6 +346,7 @@ function declaredLang(el) {
 /* ---------- footnotes and indices ---------- */
 
 let readTables = false;           // settings for the article
+let readFrames = true;            // a frame that is the page (the settings)
 let sectionWord = false;
 let readFootnotes = false;        // a setting of the popup
 
@@ -1938,6 +1939,8 @@ function show(s) {
   const rect = s.range.getBoundingClientRect();
   if (rect.height && (rect.top < 0 || rect.bottom > window.innerHeight))
     s.unit.block.scrollIntoView({block: "center", behavior: "smooth"});
+  else if (window !== window.top)
+    s.unit.block.scrollIntoView({block: "nearest", behavior: "smooth"});
 }
 
 function onEvent(msg) {
@@ -2597,7 +2600,7 @@ async function panelShow() {
   el.bar = bar;
   const read = panelButton("▶ " + msg("popRead"), msg("popReadTitle"), async () => {
     const r = await act({action: "auto"});
-    if (r && r.error) notice(r.error);
+    if (r && r.error && !r.hint) notice(r.error);
   }, "main");
   el.pause = panelButton("⏸", msg("popPause"), () => {
     if (reader.active)
@@ -2624,7 +2627,7 @@ async function panelShow() {
   const pick = panelButton("🎯", msg("popPickTitle"), () => pickerStart());
   const page = panelButton("📄", msg("popPageTitle"), async () => {
     const r = await act({action: "page"});
-    if (r && r.error) notice(r.error);
+    if (r && r.error && !r.hint) notice(r.error);
   });
 
   el.lang = document.createElement("select");
@@ -2632,6 +2635,8 @@ async function panelShow() {
   el.lang.addEventListener("change", () => {
     langOverride = el.lang.value || null;
     tipRefresh();
+    if (!reader.active)         // a frame of this page may be reading
+      browser.runtime.sendMessage({type: "frame-lang", lang: langOverride}).catch(() => {});
   });
 
   // the gear opens the settings; hovering over it tells who speaks
@@ -2679,7 +2684,8 @@ async function panelShow() {
   panelRate();
   browser.runtime.sendMessage({type: "status"}).then((s) => {
     if (s && s.speakingTab !== null && s.speakingTab !== undefined) {
-      Object.assign(busy, {speaking: true, own: s.speakingTab === s.you, paused: !!s.paused});
+      Object.assign(busy, {speaking: true, own: s.speakingTab === s.you && !s.speakingFrame,
+                           paused: !!s.paused});
       panelUpdate();
     }
   }).catch(() => {});
@@ -2699,15 +2705,90 @@ function panelHide() {
   panel.el = {};
 }
 
+/* ---------- a page whose text is in a frame ---------- */
+
+/*
+ * A Hugging Face Space, a Claude artifact: the window is one frame and the
+ * page around it a header. The background goes into the frames (each gets
+ * this script) and the one with the most text reads; the panel stays here.
+ */
+const FRAME_SHARE = 0.5;       // of the window: such a frame is the page
+const FRAME_PAGE_TEXT = 500;   // characters; a page with more reads itself
+const FRAME_SOME_TEXT = 200;   // a page with more is read though the frame can't be
+
+function bigFrame() {
+  for (const f of document.querySelectorAll("iframe, frame")) {
+    const r = f.getBoundingClientRect();
+    const w = Math.min(r.right, window.innerWidth) - Math.max(r.left, 0);
+    const h = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
+    if (w > 0 && h > 0 && w * h >= FRAME_SHARE * window.innerWidth * window.innerHeight && visible(f))
+      return f;
+  }
+  return null;
+}
+
+function documentUnits(action) {
+  if (action === "page")
+    return pageUnits(document.body, true);
+  return (action === "auto" && selectionUnits()) || articleUnits() || pageUnits();
+}
+
+/* the frame cannot be entered: say so, and offer to open it by itself */
+function frameHint(url) {
+  for (const el of document.querySelectorAll(".speechd-reader-frame"))
+    el.remove();
+  const el = document.createElement("div");
+  el.className = "speechd-reader-ui speechd-reader-notice speechd-reader-frame";
+  el.setAttribute("role", "alert");
+  const open = document.createElement("button");
+  open.textContent = msg("frameOpen");
+  open.addEventListener("click", () => location.assign(url));
+  const close = document.createElement("button");
+  close.textContent = "✕";
+  close.title = msg("panelClose");
+  close.addEventListener("click", () => el.remove());
+  el.append(msg("textInFrame"), " ", open, " ", close);
+  document.documentElement.append(el);
+  setTimeout(() => el.remove(), 20000);
+}
+
+async function read(action) {
+  const units = documentUnits(action);
+  const frame = readFrames && window === window.top &&
+                !(action === "auto" && selectionUnits()) && bigFrame();
+  const length = frame && units ? textLength(units) : 0;
+  if (frame && length < FRAME_PAGE_TEXT) {
+    stop();
+    const r = await browser.runtime.sendMessage({type: "read-frame", action, length,
+                                                 lang: langOverride}).catch(() => null);
+    if (r && r.ok)
+      return r;
+    if (r && r.blocked && /^https?:/.test(frame.src)) {
+      frameHint(frame.src);
+      if (length < FRAME_SOME_TEXT)
+        return {error: msg("textInFrame"), hint: true};
+    }
+  }
+  return start(units);
+}
+
 /* ---------- messages ---------- */
 
 async function act(msg) {
   await settingsLoaded;
   switch (msg.action) {
   case "auto":
-    return start(selectionUnits() || articleUnits() || pageUnits());
   case "article":
-    return start(articleUnits() || pageUnits());
+  case "page":
+    if (msg.lang !== undefined)
+      langOverride = msg.lang;
+    return read(msg.action);
+  case "measure": {      // for the background: how much would be read here
+    if (msg.of === "auto" && selectionUnits())
+      return Number.MAX_SAFE_INTEGER;
+    const units = documentUnits(msg.of);
+    return units ? textLength(units) : 0;
+  }
   case "selection":
     return start(selectionUnits());
   case "from-here": {
@@ -2716,8 +2797,6 @@ async function act(msg) {
       el = browser.menus.getTargetElement(msg.targetElementId);
     return start(el ? unitsFrom(el) : null);
   }
-  case "page":
-    return start(pageUnits(document.body, true));
   case "pick-element":
     pickerStart();
     return {ok: true};
@@ -2849,7 +2928,7 @@ window.addEventListener("pagehide", () => {
 /* the panel is on by default; both settings and the panel's place follow
  * changes made in any tab */
 function applySettings(s = {}) {
-  if (retired)
+  if (retired || window !== window.top)
     return;
   if (s.buttons !== false) hoverStart(); else hoverStop();
   if (s.panel !== false) panelShow(); else panelHide();
@@ -2859,6 +2938,7 @@ function textSettings(s = {}) {
   linkWord = s.links === "word";
   linkMax = s.linkLimit && s.linkMax > 0 ? s.linkMax : 0;
   readTables = !!s.tables;
+  readFrames = s.frames !== false;
   sectionWord = !!s.sectionWord;
   hover.blocks = null;              // the article may be another now
 }

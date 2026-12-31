@@ -55,6 +55,12 @@
   "nothingToRead": {
     "message": "Hier gibt es nichts vorzulesen"
   },
+  "textInFrame": {
+    "message": "Der Text dieser Seite steht in einem Rahmen von einer anderen Website. Um ihn hier vorzulesen, schalten Sie in den Einstellungen der Erweiterung „Von selbst auf allen Seiten“ ein."
+  },
+  "frameOpen": {
+    "message": "Rahmen öffnen"
+  },
   "speechFailed": {
     "message": "Sprachausgabe fehlgeschlagen"
   },
@@ -150,6 +156,12 @@
   },
   "optLinksHint": {
     "message": "Ein Link mit Wörtern statt der Adresse wird mit diesen Wörtern vorgelesen. Mit Längenbegrenzung entfallen „https://“ und „www.“."
+  },
+  "optFrames": {
+    "message": "Text in Rahmen (iframe) vorlesen"
+  },
+  "optFramesHint": {
+    "message": "Wenn ein Rahmen fast die ganze Seite ausfüllt, wie bei Hugging Face Spaces. Ein Rahmen von einer anderen Website wird nur hier vorgelesen, wenn „Von selbst auf allen Seiten“ eingeschaltet ist."
   },
   "optPages": {
     "message": "Auf den Seiten"

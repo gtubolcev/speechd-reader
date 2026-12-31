@@ -10,12 +10,9 @@ Open problems found in real use; fix later.
   `executeScript` without `allFrames`. Needs injection into frames plus
   coordination between frames (the picker, the panel, highlighting).
   Readability is probably blind to such pages for the same reason.
-  (2026-11-20)
-- **A page whose text is all in a frame.** A Hugging Face Space
-  (huggingface.co/spaces/hf-audio/open_tts_leaderboard) shows its app from
-  hf.space in an iframe: "Read" answers "Nothing to read here", "read the
-  whole page" reads only the header of huggingface.co. The frame's address
-  opened by itself is read by both. (2026-12-31)
+  (2026-11-20; since 2026-12-31 "Read" and "read the whole page" go into a
+  frame that is nearly the whole page. The picker, the ▶ buttons, the context
+  menu inside a frame and smaller frames are still left out.)
 - **Reading mode drops the introduction there.** On
   hf-audio-open-tts-leaderboard.hf.space "Read" goes from the title to the
   heading "Leaderboard", past the date and three paragraphs that "read the

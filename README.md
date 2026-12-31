@@ -65,7 +65,8 @@ Controls: a floating reading panel on the page (on by default; it keeps
 its place across tabs, and its stop and pause act on whichever tab speaks),
 ▶ buttons next to paragraphs, the toolbar popup and the context menu.
 The ⚙ button on the panel and in the popup opens the settings window
-(footnotes, tables, headings, addresses in the text, speed, ▶ buttons, panel, all sites). The synthesizer and voice in
+(footnotes, tables, headings, addresses in the text, speed, ▶ buttons, panel, all sites,
+text in frames). The synthesizer and voice in
 use: hovering over ⚙ on the panel, and a line in the popup. Speech Dispatcher cannot tell the voice, so it is taken from the
 module's `…Voice "lang" "name"` settings, or for audiocpp without such a
 setting from the rule it picks by.
@@ -74,6 +75,12 @@ Without extra rights the extension enters a page only after a user action
 the settings asks Firefox for the optional right to read all sites; then the
 panel and the buttons appear on every page by themselves. The text still
 goes only to Speech Dispatcher on this computer.
+
+When one frame is nearly the whole page (a Hugging Face Space), the text is
+read from the frame, and the panel stays where it is (on by default, "Read
+text in frames" in the settings). A frame from another site needs "On all sites
+by itself"; without it the page offers to open the frame by itself. The picker
+and the ▶ buttons do not reach into frames.
 
 ⏮ and ⏭ on the panel and in the popup go to the previous and the next
 paragraph (heading, list item), in a table to the previous and the next row;

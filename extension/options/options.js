@@ -55,6 +55,7 @@ function show(settings) {
   limitState();
   $("buttons").checked = s.buttons !== false;
   $("panel").checked = s.panel !== false;
+  $("frames").checked = s.frames !== false;
   $("rate-default").checked = s.rate === null;
   $("rate").value = s.rate === null ? 0 : s.rate;
   $("rate").disabled = s.rate === null;
@@ -78,6 +79,7 @@ $("link-limit").onchange = saveLimit;
 $("link-max").onchange = saveLimit;
 $("buttons").onchange = () => save({buttons: $("buttons").checked});
 $("panel").onchange = () => save({panel: $("panel").checked});
+$("frames").onchange = () => save({frames: $("frames").checked});
 function saveRate() {
   const rate = $("rate-default").checked ? null : Number($("rate").value);
   $("rate").disabled = rate === null;
