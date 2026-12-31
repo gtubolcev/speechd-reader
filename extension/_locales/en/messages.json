@@ -161,7 +161,7 @@
     "message": "Read text in frames (iframe)"
   },
   "optFramesHint": {
-    "message": "When one frame is nearly the whole page, as in Hugging Face Spaces. A frame from another site is read in place only with “On all sites by itself” on."
+    "message": "A frame is read if it takes at least half of the window and the page has less than 500 characters of its own text (Hugging Face Spaces are like that). A frame from another site is read in place only with “On all sites by itself” on."
   },
   "optPages": {
     "message": "On pages"

@@ -161,7 +161,7 @@
     "message": "Text in Rahmen (iframe) vorlesen"
   },
   "optFramesHint": {
-    "message": "Wenn ein Rahmen fast die ganze Seite ausfüllt, wie bei Hugging Face Spaces. Ein Rahmen von einer anderen Website wird nur hier vorgelesen, wenn „Von selbst auf allen Seiten“ eingeschaltet ist."
+    "message": "Ein Rahmen wird vorgelesen, wenn er mindestens das halbe Fenster einnimmt und die Seite selbst weniger als 500 Zeichen Text hat (so sind Hugging Face Spaces gebaut). Ein Rahmen von einer anderen Website wird nur hier vorgelesen, wenn „Von selbst auf allen Seiten“ eingeschaltet ist."
   },
   "optPages": {
     "message": "Auf den Seiten"
