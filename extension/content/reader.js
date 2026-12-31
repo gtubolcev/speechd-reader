@@ -406,6 +406,11 @@ function spokenNote(t, lang) {
   }).join("");
 }
 
+/* a pause between a word and its note, as if the word ended a phrase */
+function noteAfter(before, said) {
+  return said && /[\p{L}\p{N}»"”’%°]$/u.test(before.trimEnd()) ? "," + said : said;
+}
+
 const POWER_WORDS = {
   ru: [" в квадрате", " в кубе", " в степени ", "минус "],
   uk: [" у квадраті", " у кубі", " у степені ", "мінус "],
@@ -462,7 +467,8 @@ function markOf(node, block, before, marks) {
     const t = el.textContent.trim();
     mark = !t ? null : isNote(el, t) ? {note: true} : raisedNumber(el, t, block, before);
     if (mark && mark.note)
-      mark = readFootnotes ? {note: true, text: spokenNote(t, wordsLang(el, block))} : false;
+      mark = readFootnotes ?
+        {note: true, text: noteAfter(before, spokenNote(t, wordsLang(el, block)))} : false;
     marks.set(el, mark);
     return mark;
   }

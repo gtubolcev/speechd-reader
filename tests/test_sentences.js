@@ -57,6 +57,14 @@ assert.strictEqual(spokenNote("[1][2][…]", "ru"), " (Сноска 1) (Снос
 assert.strictEqual(spokenNote("[...]", "en"), " (And more notes)");
 assert.strictEqual(spokenNote("[…]", ""), "");
 
+// a comma before the note, so that the word ends like a phrase
+const noteAfter = new Function(src.slice(c, d) + "return noteAfter;")();
+assert.strictEqual(noteAfter("и циталопрама", " (Сноска 5)"), ", (Сноска 5)");
+assert.strictEqual(noteAfter("«Волга»\n", " (Сноска 1)"), ", (Сноска 1)");
+assert.strictEqual(noteAfter("известен.", " (Сноска 3)"), " (Сноска 3)");
+assert.strictEqual(noteAfter("слова (Сноска 1)", " (Сноска 2)"), " (Сноска 2)");
+assert.strictEqual(noteAfter("слово", ""), "");
+
 console.log("ok sentences");
 
 // an address is not cut at its "?", and is read as the setting says
