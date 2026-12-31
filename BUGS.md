@@ -11,6 +11,15 @@ Open problems found in real use; fix later.
   coordination between frames (the picker, the panel, highlighting).
   Readability is probably blind to such pages for the same reason.
   (2026-11-20)
+- **A page whose text is all in a frame.** A Hugging Face Space
+  (huggingface.co/spaces/hf-audio/open_tts_leaderboard) shows its app from
+  hf.space in an iframe: "Read" answers "Nothing to read here", "read the
+  whole page" reads only the header of huggingface.co. The frame's address
+  opened by itself is read by both. (2026-12-31)
+- **Reading mode drops the introduction there.** On
+  hf-audio-open-tts-leaderboard.hf.space "Read" goes from the title to the
+  heading "Leaderboard", past the date and three paragraphs that "read the
+  whole page" does read. (2026-12-31)
 - **Our keys on pages with accesskeys (partly fixed).** Firefox gives
   Alt+Shift+letter to the page's accesskeys first: on Wikipedia Alt+Shift+R
   opened "Recent changes" and the extension never saw the key. The page's
