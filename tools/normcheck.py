@@ -89,12 +89,41 @@ def spelled(text):
     model took it for a wrong case"""
     return ORDINAL.sub(lambda m: m[1] + "ого" if m[1] else m[2] + "его", text)
 
+def aligned(a, b):
+    """difflib opcodes between the words of a and b.  A range ("234—239.") is
+    matched by its parts: else its dash, read as a word of its own, takes the
+    next dash of the source and the pairs after it shift"""
+    parts, owner = [], []
+    for n, word in enumerate(a):
+        m = re.fullmatch(r"(\W*?[\d.,]+)([—–-])(\d[\d.,]*\W*)", word)
+        for part in ((m[1], "—", m[3]) if m else (word,)):
+            parts.append(part)
+            owner.append(n)
+    owner.append(len(a))
+    matcher = difflib.SequenceMatcher(None, [canon(w) or w for w in parts],
+                                      [canon(w) or w for w in b], autojunk=False)
+    ops = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":          # one by one: a run may end inside a word
+            ops += [(tag, i1 + k, i1 + k + 1, j1 + k, j1 + k + 1) for k in range(i2 - i1)]
+        else:
+            ops.append((tag, i1, i2, j1, j2))
+    out = []
+    for tag, i1, i2, j1, j2 in ops:
+        if out:
+            last, k1, k2, l1, l2 = out[-1]
+            split = k2 > 0 and owner[k2 - 1] == owner[k2]    # mid-word
+            if split or (last != "equal" and tag != "equal"):
+                out[-1] = ("replace", k1, i2, l1, j2)
+                continue
+        out.append((tag, i1, i2, j1, j2))
+    for tag, i1, i2, j1, j2 in out:
+        yield tag, owner[i1], owner[i2 - 1] + 1 if i2 > i1 else owner[i1], j1, j2
+
 def rewrites(source, result):
     """(first, end, new text): words of source that came out differently"""
     a, b = source.split(), result.split()
-    matcher = difflib.SequenceMatcher(None, [canon(w) or w for w in a],
-                                      [canon(w) or w for w in b], autojunk=False)
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+    for tag, i1, i2, j1, j2 in aligned(a, b):
         if tag == "equal":
             continue
         if i1 == i2 and i1 and j1:          # words added: show what they follow
