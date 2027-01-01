@@ -46,7 +46,7 @@ git -C "$ROOT" archive --format=tar --prefix="$SRC-$UPSTREAM/" HEAD -- debian | 
 cd "$WORK/$SRC-$UPSTREAM"
 VERSION=$UPSTREAM-1~ppa
 VERSION=$VERSION$(next_upload "$VERSION")~$DIST
-dch --newversion "$VERSION" --distribution "$DIST" --force-distribution \
+dch -b --newversion "$VERSION" --distribution "$DIST" --force-distribution \
   "Build of $(git -C "$ROOT" rev-parse --short=7 HEAD) for the PPA."
 if [ -n "${NO_UPLOAD:-}" ]; then
   dpkg-buildpackage -S -d -us -uc -sa

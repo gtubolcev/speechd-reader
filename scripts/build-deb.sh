@@ -13,7 +13,7 @@ rm -rf "$WORK"
 mkdir -p "$WORK/src"
 git -C "$ROOT" archive --format=tar HEAD -- LICENSE host tests/test_host.py debian | tar -x -C "$WORK/src"
 cd "$WORK/src"
-dch --newversion "$UPSTREAM-1" --distribution unstable --force-distribution \
+dch -b --newversion "$UPSTREAM-1" --distribution unstable --force-distribution \
   "Build of $(git -C "$ROOT" rev-parse --short=7 HEAD)."
 dpkg-buildpackage -us -uc -b
 ls -l "$WORK"/*.deb
