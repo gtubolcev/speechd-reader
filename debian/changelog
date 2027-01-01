@@ -1,4 +1,4 @@
-speechd-reader-host (0.1-1) noble; urgency=medium
+speechd-reader-host (0.1~git-1) noble; urgency=medium
 
   * First package: the native messaging host of the Speech Dispatcher Reader
     extension, registered for all users.
