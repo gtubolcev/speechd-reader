@@ -348,6 +348,7 @@ function declaredLang(el) {
 let readTables = false;           // settings for the article
 let readFrames = true;            // a frame that is the page (the settings)
 let sectionWord = false;
+let captions = "mark";            // picture captions: "mark", "plain", "skip"
 let readFootnotes = false;        // a setting of the popup
 
 const NOTE_MARK = ".reference, .footnote, .footnote-ref, [role='doc-noteref'], " +
@@ -1882,6 +1883,7 @@ function stop(tell = true) {
 
 async function start(units, part = null) {
   stop();
+  units = units && withoutCaptions(units);
   if (!units || !units.length)
     return {error: browser.i18n.getMessage("nothingToRead")};
   reader.units = units;
@@ -1923,11 +1925,47 @@ const SECTION_WORD = {ru: "Раздел", uk: "Розділ", be: "Раздзе�
                       de: "Abschnitt", fr: "Section", es: "Sección", it: "Sezione",
                       pt: "Seção", pl: "Rozdział", nl: "Sectie"};
 
+/* ---------- captions of pictures ---------- */
+
+const CAPTION = "figcaption, .thumbcaption, .gallerytext, .wp-caption-text, .infobox-caption";
+const CAPTIONED = "figure, .thumbinner, .gallerybox, .wp-caption";
+const CAPTION_WORD = {ru: "Подпись к изображению", uk: "Підпис до зображення",
+                      be: "Подпіс да выявы", en: "Image caption", de: "Bildunterschrift",
+                      fr: "Légende de l’image", es: "Pie de imagen", it: "Didascalia",
+                      pt: "Legenda da imagem", pl: "Podpis pod ilustracją",
+                      nl: "Bijschrift"};
+
+/* the caption of a picture that @el is in, or null (a <figcaption> may also
+ * stand under a quotation or a listing) */
+function captionOf(el) {
+  const cap = el && el.closest(CAPTION);
+  if (!cap)
+    return null;
+  const holder = cap.closest(CAPTIONED) || cap.parentElement;
+  return holder.querySelector("img, picture") ? cap : null;
+}
+
+/* without the captions, if they are not to be read; captions alone were chosen
+ * by hand and stay */
+function withoutCaptions(units) {
+  if (captions !== "skip")
+    return units;
+  const rest = units.filter((u) => !captionOf(u.block));
+  return rest.length ? rest : units;
+}
+
 /* a unit cut into the sentences to speak */
 async function unitSentences(unit) {
   const lang = await langOf(unit, unitText(unit).text);
   const ss = fitSentences(sentencesOf(unit, lang), unit)
              .map((s, n) => Object.assign(s, {unit, first: !n}));
+  const cap = captions === "mark" && ss.length && captionOf(unit.block);
+  const before = cap && reader.units[reader.units.indexOf(unit) - 1];
+  if (cap && !(before && captionOf(before.block) === cap)) {
+    const word = CAPTION_WORD[(ss[0].lang || "").split(/[-_]/)[0].toLowerCase()];
+    if (word)
+      ss[0].text = `${word}: ${ss[0].text}`;
+  }
   const heading = ss.length && headingOf(unit);
   if (heading) {
     ss[0].rest = true;
@@ -2096,7 +2134,7 @@ function around(el) {
   let list = articleUnits() || pageUnits();
   if (!list.some(holds))          // outside the main text, as in unitsFrom
     list = pageUnits(document.body, true);
-  const rest = list.filter((u) => !holds(u));
+  const rest = withoutCaptions(list.filter((u) => !holds(u)));
   const before = (u) => el.compareDocumentPosition(u.block) & Node.DOCUMENT_POSITION_PRECEDING;
   return [rest.filter(before), rest.filter((u) => !before(u))];
 }
@@ -3036,6 +3074,7 @@ function textSettings(s = {}) {
   readTables = !!s.tables;
   readFrames = s.frames !== false;
   sectionWord = !!s.sectionWord;
+  captions = s.captions === "plain" || s.captions === "skip" ? s.captions : "mark";
   hover.blocks = null;              // the article may be another now
 }
 const settingsLoaded = browser.storage.local.get("settings").then((r) => {

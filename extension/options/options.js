@@ -48,6 +48,8 @@ function show(settings) {
   document.querySelector(`input[name=footnotes][value=${notes}]`).checked = true;
   $("tables").checked = !!s.tables;
   $("section-word").checked = !!s.sectionWord;
+  const captions = s.captions === "plain" || s.captions === "skip" ? s.captions : "mark";
+  document.querySelector(`input[name=captions][value=${captions}]`).checked = true;
   const links = s.links === "word" ? "word" : "full";
   document.querySelector(`input[name=links][value=${links}]`).checked = true;
   $("link-limit").checked = !!s.linkLimit;
@@ -68,6 +70,8 @@ async function showAllSites() {
 
 for (const radio of document.querySelectorAll("input[name=footnotes]"))
   radio.onchange = () => save({footnotes: radio.value === "read"});
+for (const radio of document.querySelectorAll("input[name=captions]"))
+  radio.onchange = () => save({captions: radio.value});
 for (const radio of document.querySelectorAll("input[name=links]"))
   radio.onchange = () => {
     limitState();

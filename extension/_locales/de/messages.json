@@ -194,6 +194,10 @@
   "voiceAuto": {
     "message": "wählt der Synthesizer selbst"
   },
+  "optCaptions": {"message": "Bildunterschriften"},
+  "optCaptionsMark": {"message": "Nach dem Wort „Bildunterschrift“ vorlesen"},
+  "optCaptionsPlain": {"message": "Wie normalen Text vorlesen"},
+  "optCaptionsSkip": {"message": "Nicht vorlesen"},
   "optArticle": {"message": "Artikel"},
   "optTables": {"message": "Tabellen vorlesen (sonst nur „Tabelle übersprungen“)"},
   "optSectionWord": {"message": "Vor einer Überschrift „Abschnitt“ sagen"},

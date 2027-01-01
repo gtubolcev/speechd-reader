@@ -54,6 +54,7 @@ function make(settings = {}) {
   };
   // the whole page, for ⏭ ⏮ past an end of a chosen part
   stubs.Node = {DOCUMENT_POSITION_PRECEDING: 2};
+  stubs.captions = settings.captions || "mark";
   stubs.articleUnits = stubs.pageUnits = () => settings.page;
   const names = Object.keys(stubs);
   const api = new Function(...names, code +
@@ -200,7 +201,7 @@ async function main() {
   // a chosen part: ⏭ and ⏮ past its ends go on to the page around it
   {
     const page = [["A."], ["B."], ["C."], ["D."]];
-    page.forEach((u, i) => u.block = {i, contains: (b) => b.i === i,
+    page.forEach((u, i) => u.block = {i, contains: (b) => b.i === i, closest: () => null,
                                       compareDocumentPosition: (b) => b.i < i ? 2 : 4});
     const t = make({page});
     await t.start([page[1]], page[1].block);
@@ -212,6 +213,27 @@ async function main() {
     await u.skip(-1);
     await tick(400);
     assert.deepStrictEqual(speaks(u).map((m) => m.parts).slice(1), [["B."], ["C."]]);
+  }
+  // the caption of a picture: named once, or left out unless chosen alone
+  {
+    const figure = {querySelector: () => ({})};
+    const cap = {closest: () => figure};
+    const block = {closest: (sel) => sel.startsWith("figcaption") ? cap : null};
+    const units = () => [["A."], Object.assign(["C1."], {block}), Object.assign(["C2."], {block})];
+    const t = make();
+    await t.start(units());
+    t.onEvent({event: "end", id: 1});
+    await tick();
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts),
+                           [["A."], ["Image caption: C1."], ["C2."]]);
+    const u = make({captions: "skip"});
+    await u.start(units());
+    assert.deepStrictEqual(speaks(u).map((m) => m.parts), [["A."]]);
+    await u.start(units().slice(1));
+    assert.deepStrictEqual(speaks(u).map((m) => m.parts).slice(1), [["C1."], ["C2."]]);
+    const v = make({captions: "plain"});
+    await v.start(units().slice(1));
+    assert.deepStrictEqual(speaks(v).map((m) => m.parts), [["C1."], ["C2."]]);
   }
   // paused: moves without speaking, the resume reads from there
   {

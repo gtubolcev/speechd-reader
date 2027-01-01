@@ -194,6 +194,10 @@
   "voiceAuto": {
     "message": "chosen by the synthesizer"
   },
+  "optCaptions": {"message": "Image captions"},
+  "optCaptionsMark": {"message": "Read after the words “Image caption”"},
+  "optCaptionsPlain": {"message": "Read as plain text"},
+  "optCaptionsSkip": {"message": "Do not read"},
   "optArticle": {"message": "Article"},
   "optTables": {"message": "Read tables (otherwise only “table skipped”)"},
   "optSectionWord": {"message": "Say “Section” before a heading"},

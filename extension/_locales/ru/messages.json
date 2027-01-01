@@ -194,6 +194,10 @@
   "voiceAuto": {
     "message": "выбирает сам синтезатор"
   },
+  "optCaptions": {"message": "Подписи к изображениям"},
+  "optCaptionsMark": {"message": "Читать со словами «Подпись к изображению»"},
+  "optCaptionsPlain": {"message": "Читать как обычный текст"},
+  "optCaptionsSkip": {"message": "Не читать"},
   "optArticle": {"message": "Статья"},
   "optTables": {"message": "Читать таблицы (иначе только «таблица пропущена»)"},
   "optSectionWord": {"message": "Перед заголовком говорить «Раздел»"},
