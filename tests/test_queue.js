@@ -52,6 +52,9 @@ function make(settings = {}) {
     fitSentences: (ss) => ss,
     sentencesOf: (u, lang) => u.map((text) => ({text, lang, range: {getBoundingClientRect: () => ({})}})),
   };
+  // the whole page, for ⏭ ⏮ past an end of a chosen part
+  stubs.Node = {DOCUMENT_POSITION_PRECEDING: 2};
+  stubs.articleUnits = stubs.pageUnits = () => settings.page;
   const names = Object.keys(stubs);
   const api = new Function(...names, code +
     "return {reader, start, stop, fill, onEvent, requeueLost, skip};")(...names.map((n) => stubs[n]));
@@ -193,6 +196,22 @@ async function main() {
     await t.skip(-1);
     await tick(400);
     assert.deepStrictEqual(speaks(t).at(-2).parts, ["A1."]);
+  }
+  // a chosen part: ⏭ and ⏮ past its ends go on to the page around it
+  {
+    const page = [["A."], ["B."], ["C."], ["D."]];
+    page.forEach((u, i) => u.block = {i, contains: (b) => b.i === i,
+                                      compareDocumentPosition: (b) => b.i < i ? 2 : 4});
+    const t = make({page});
+    await t.start([page[1]], page[1].block);
+    await t.skip(1);
+    await tick(400);
+    assert.deepStrictEqual(speaks(t).map((m) => m.parts).slice(1), [["C."], ["D."]]);
+    const u = make({page});
+    await u.start([page[2]], page[2].block);
+    await u.skip(-1);
+    await tick(400);
+    assert.deepStrictEqual(speaks(u).map((m) => m.parts).slice(1), [["B."], ["C."]]);
   }
   // paused: moves without speaking, the resume reads from there
   {

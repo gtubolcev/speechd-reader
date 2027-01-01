@@ -1846,7 +1846,9 @@ const reader = {
   spoke: false,                 // something was sent since the start
   paused: false,
   active: false,
+  part: null,                   // the chosen element that alone is being read
 };
+let lastPart = null;            // such a part read to its end: ⏭ goes on from it
 
 function clearHighlight() {
   hlSentence.clear();
@@ -1863,6 +1865,8 @@ function stop(tell = true) {
   reader.settle = 0;
   reader.jump = null;
   reader.spoke = false;
+  reader.part = null;
+  lastPart = null;
   reader.units = [];
   reader.queue = [];
   reader.sent = [];
@@ -1876,13 +1880,14 @@ function stop(tell = true) {
     browser.runtime.sendMessage({type: "stop"}).catch(() => {});
 }
 
-async function start(units) {
+async function start(units, part = null) {
   stop();
   if (!units || !units.length)
     return {error: browser.i18n.getMessage("nothingToRead")};
   reader.units = units;
   reader.unit = 0;
   reader.active = true;
+  reader.part = part;
   panelUpdate();
   let sample = "";
   for (const u of units) {
@@ -1971,7 +1976,12 @@ async function fill(gen) {
   }
   if (gen === reader.generation && !reader.paused && !reader.sent.length && !reader.queue.length &&
       reader.unit >= reader.units.length) {
+    const part = reader.part;
     stop(false);
+    if (part) {
+      lastPart = part;
+      panelUpdate();
+    }
     browser.runtime.sendMessage({type: "done"}).catch(() => {});
   }
 }
@@ -2080,13 +2090,42 @@ function position() {
   return {unit, start: !!s.first && (!!s.head || rowStart(unit) === unit)};
 }
 
+/* the page's units around the chosen part @el: [before it, after it] */
+function around(el) {
+  const holds = (u) => el.contains(u.block) || u.block.contains(el);
+  let list = articleUnits() || pageUnits();
+  if (!list.some(holds))          // outside the main text, as in unitsFrom
+    list = pageUnits(document.body, true);
+  const rest = list.filter((u) => !holds(u));
+  const before = (u) => el.compareDocumentPosition(u.block) & Node.DOCUMENT_POSITION_PRECEDING;
+  return [rest.filter(before), rest.filter((u) => !before(u))];
+}
+
+/* ⏮ ⏭ past an end of a chosen part: the rest of the page joins it */
+function widen() {
+  const [before, after] = around(reader.part);
+  reader.part = null;
+  reader.units.splice(0, 0, ...before);     // the same array: start() asks
+  reader.units.push(...after);
+  reader.unit += before.length;
+  if (reader.jump !== null)
+    reader.jump += before.length;
+}
+
 /* ⏮ ⏭: to the previous (@step -1) or the next (1) paragraph, or row of a
  * table. Back from the middle of one goes to its start first, as a player
  * does with a track; past the last one there is nowhere to go. */
 async function skip(step) {
   if (!reader.active || !reader.units.length)
     return {ok: false};
-  const at = position();
+  let at = position();
+  if (reader.part) {
+    const last = rowOf(reader.units[at.unit]) === rowOf(reader.units[reader.units.length - 1]);
+    if (step > 0 ? last : at.start && rowStart(at.unit) === 0) {
+      widen();
+      at = position();
+    }
+  }
   let to = rowStart(at.unit);
   if (step > 0) {
     const row = rowOf(reader.units[to]);
@@ -2288,7 +2327,10 @@ function pickerChoose(fromHere) {
   pickerEnd();
   if (!el)
     return;
-  start(fromHere ? unitsFrom(el) : collectUnits(el));
+  if (fromHere)
+    start(unitsFrom(el));
+  else
+    start(collectUnits(el), el);
 }
 
 const PICK_EVENTS = [
@@ -2585,7 +2627,8 @@ function panelUpdate() {
     return;
   const {prev, pause, next, stopB} = panel.el;
   const other = !reader.active && busy.speaking && !busy.own;
-  prev.disabled = pause.disabled = next.disabled = stopB.disabled = !reader.active && !other;
+  prev.disabled = pause.disabled = stopB.disabled = !reader.active && !other;
+  next.disabled = prev.disabled && !lastPart;
   pause.textContent = (other ? busy.paused : reader.paused) ? "▶" : "⏸";
   panel.el.lang.value = langOverride || "";
 }
@@ -2661,7 +2704,7 @@ async function panelShow() {
   });
   // here, or in the tab that speaks
   const move = (action) => {
-    if (reader.active)
+    if (reader.active || (action === "next" && lastPart && !busy.speaking))
       act({action});
     else
       browser.runtime.sendMessage({type: "skip-any", action}).catch(() => {});
@@ -2856,6 +2899,8 @@ async function act(msg) {
     return {ok: true};
   case "prev":
   case "next":
+    if (!reader.active && msg.action === "next" && lastPart && lastPart.isConnected)
+      return start(around(lastPart)[1]);
     return skip(msg.action === "prev" ? -1 : 1);
   case "toggle-pause":
     if (!reader.active)
