@@ -2256,9 +2256,19 @@ async function voiceText() {
 
 /* ---------- a small notice in the page ---------- */
 
+/*
+ * Every element put on a page. It is shown by content/reader.css alone:
+ * when the extension is reloaded or removed, Firefox takes that sheet away
+ * but leaves the elements, with nothing behind their buttons any more.
+ */
+function ours(el, classes) {
+  el.className = "speechd-reader-ui " + classes;
+  el.style.visibility = "hidden";
+}
+
 function notice(text) {
   const el = document.createElement("div");
-  el.className = "speechd-reader-ui speechd-reader-notice";
+  ours(el, "speechd-reader-notice");
   el.setAttribute("role", "alert");
   el.textContent = text;
   document.documentElement.append(el);
@@ -2382,11 +2392,11 @@ function pickerStart() {
   stop();
   picker.on = true;
   picker.box = document.createElement("div");
-  picker.box.className = "speechd-reader-ui speechd-reader-pick";
+  ours(picker.box, "speechd-reader-pick");
   picker.label = document.createElement("div");
-  picker.label.className = "speechd-reader-ui speechd-reader-pick-label";
+  ours(picker.label, "speechd-reader-pick-label");
   const help = document.createElement("div");
-  help.className = "speechd-reader-ui speechd-reader-notice";
+  ours(help, "speechd-reader-notice");
   help.textContent = browser.i18n.getMessage("pickHelp");
   picker.help = help;
   document.documentElement.append(picker.box, picker.label, help);
@@ -2485,7 +2495,7 @@ function hoverStart() {
     return;
   hover.on = true;
   hover.button = document.createElement("button");
-  hover.button.className = "speechd-reader-ui speechd-reader-play";
+  ours(hover.button, "speechd-reader-play");
   hover.button.textContent = "▶";
   hover.button.title = browser.i18n.getMessage("playTitle");
   hover.button.hidden = true;
@@ -2709,7 +2719,7 @@ async function panelShow() {
   if (panel.host)
     return;
   const host = document.createElement("div");
-  host.className = "speechd-reader-ui speechd-reader-panel";
+  ours(host, "speechd-reader-panel");
   const root = host.attachShadow({mode: "closed"});
   const style = document.createElement("style");
   style.textContent = PANEL_CSS;
@@ -2870,7 +2880,7 @@ function frameHint(url) {
   for (const el of document.querySelectorAll(".speechd-reader-frame"))
     el.remove();
   const el = document.createElement("div");
-  el.className = "speechd-reader-ui speechd-reader-notice speechd-reader-frame";
+  ours(el, "speechd-reader-notice speechd-reader-frame");
   el.setAttribute("role", "alert");
   const open = document.createElement("button");
   open.textContent = msg("frameOpen");

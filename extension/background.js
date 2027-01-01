@@ -394,7 +394,7 @@ async function syncAllSites(injectOpen = false) {
     await browser.scripting.registerContentScripts([{
       id: SCRIPT_ID, matches: ["<all_urls>"], runAt: "document_idle",
       js: ["lib/Readability.js", "content/reader.js"], css: ["content/reader.css"],
-    }]);
+    }]).catch(() => {});  // the call at startup may have just done it
   } else if (!all && ours.length) {
     await browser.scripting.unregisterContentScripts({ids: [SCRIPT_ID]});
   }
@@ -409,6 +409,8 @@ browser.permissions.onRemoved.addListener(() => syncAllSites().catch(() => {}));
 
 /* context menu: an event page must create it only once */
 browser.runtime.onInstalled.addListener(() => {
+  // a reload or an update: open pages get the new script, where we may
+  syncAllSites(true).catch(() => {});
   browser.menus.create({id: "read-selection", title: browser.i18n.getMessage("menuSelection"), contexts: ["selection"]});
   browser.menus.create({id: "read-from-here", title: browser.i18n.getMessage("menuFromHere"), contexts: ["page", "link", "image"]});
   browser.menus.create({id: "read-article", title: browser.i18n.getMessage("menuArticle"), contexts: ["page"]});

@@ -1,4 +1,8 @@
 /* Copyright (C) 2026 Grigory Tuboltsev; SPDX-License-Identifier: MIT */
+/* without this sheet nothing of ours shows: see ours() in reader.js */
+.speechd-reader-ui {
+  visibility: visible !important;
+}
 ::highlight(speechd-reader-block) {
   background-color: rgba(255, 230, 120, 0.18);
 }
