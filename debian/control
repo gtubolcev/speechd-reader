@@ -1,0 +1,25 @@
+Source: speechd-reader-host
+Section: sound
+Priority: optional
+Maintainer: Grigory Tuboltsev <gtubolcev@gmail.com>
+Build-Depends: debhelper-compat (= 13),
+               python3:any
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/gtubolcev/speechd-reader
+Vcs-Browser: https://github.com/gtubolcev/speechd-reader
+Vcs-Git: https://github.com/gtubolcev/speechd-reader.git
+
+Package: speechd-reader-host
+Architecture: all
+Depends: ${misc:Depends},
+         python3,
+         python3-speechd,
+         speech-dispatcher
+Description: speech for the Speech Dispatcher Reader Firefox extension
+ The Firefox extension Speech Dispatcher Reader reads web pages aloud with
+ the voices set up in Speech Dispatcher. A browser extension cannot talk to
+ Speech Dispatcher itself: it does so through this program (a "native
+ messaging host"), registered here for all users.
+ .
+ The extension is not in this package; it is installed in Firefox.

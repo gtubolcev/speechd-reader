@@ -1,0 +1,6 @@
+speechd-reader-host (0.1-1) noble; urgency=medium
+
+  * First package: the native messaging host of the Speech Dispatcher Reader
+    extension, registered for all users.
+
+ -- Grigory Tuboltsev <gtubolcev@gmail.com>  Fri, 01 Jan 2027 21:33:51 +0100
