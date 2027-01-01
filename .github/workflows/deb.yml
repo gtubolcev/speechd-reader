@@ -1,0 +1,38 @@
+name: deb package
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the version needs the history and the tags
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends devscripts debhelper
+      - name: a release is tagged with the version of the manifest
+        if: github.event_name == 'release'
+        run: test "$GITHUB_REF_NAME" = "v$(scripts/version.sh)"
+      - run: scripts/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speechd-reader-host
+          path: _build/deb/*.deb
+  attach:
+    if: github.event_name == 'release'
+    needs: deb
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: speechd-reader-host
+      - run: gh release upload "$GITHUB_REF_NAME" *.deb --clobber -R "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

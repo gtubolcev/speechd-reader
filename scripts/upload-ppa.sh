@@ -4,9 +4,8 @@
 #
 #   scripts/upload-ppa.sh [codename]
 #
-# The upstream version is the one in extension/manifest.json plus
-# +git<UTC date and time>.<commit> of the last commit that changed what the
-# orig tarball holds: the host, its test and the licence. debian/ comes from
+# The upstream version is the one scripts/version.sh prints; the orig tarball
+# holds the host, its test and the licence, and debian/ comes from
 # HEAD, so a packaging change keeps the tarball. The package version adds
 # -1~ppa<N>~<codename> (N counted per codename from the PPA). PPA=...
 # overrides the target; SIGN_KEY=... the key; NO_UPLOAD=1 only builds the
@@ -24,8 +23,7 @@ export DEBEMAIL=${DEBEMAIL:-"gtubolcev@gmail.com"}
 
 git -C "$ROOT" diff --quiet HEAD || { echo "error: uncommitted changes" >&2; exit 1; }
 CODE=$(git -C "$ROOT" log -1 --format=%H -- "${ORIG_PATHS[@]}")
-UPSTREAM=$(git -C "$ROOT" show "$CODE:extension/manifest.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
-UPSTREAM=$UPSTREAM+git$(TZ=UTC0 git -C "$ROOT" log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd "$CODE").$(git -C "$ROOT" rev-parse --short=7 "$CODE")
+UPSTREAM=$("$ROOT/scripts/version.sh")
 
 # the next upload number for versions $1<N>~$DIST
 next_upload() {

@@ -60,7 +60,8 @@ Layout:
 - `host/speechd-reader-host` — the native messaging host (Python, uses the
   `speechd` module of speech-dispatcher); `host/install.sh` registers it,
   and on Ubuntu the package `speechd-reader-host` from
-  `ppa:gtubolcev/linux-tts` does that for all users;
+  `ppa:gtubolcev/linux-tts` does that for all users (GitHub releases carry
+  the same `.deb`);
 - `tests/` — host protocol tests (`python3 -I tests/test_host.py`).
 
 Controls: a floating reading panel on the page (on by default; it keeps
