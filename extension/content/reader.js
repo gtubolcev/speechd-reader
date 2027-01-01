@@ -432,6 +432,27 @@ function spokenNote(t, lang) {
   }, "");
 }
 
+/*
+ * "[англ.]" after a word: a link to the article about it in another
+ * Wikipedia. As text it would be read "по-английски", so it is told as what
+ * it is: " (Ссылка, английский)", the language taken from the link itself.
+ * "" for any other mark.
+ */
+function otherWikiNote(el, lang) {
+  const link = el.closest("a.extiw") || el.querySelector("a.extiw");
+  const code = link && /^https?:\/\/([a-z-]+)(\.m)?\.wikipedia\.org\//.exec(link.href);
+  // the mark must be that link and nothing else
+  const word = LINK_WORD[lang];
+  if (!code || !word || el.textContent.trim() !== link.textContent.trim())
+    return "";
+  try {
+    const name = new Intl.DisplayNames([lang], {type: "language", fallback: "none"}).of(code[1]);
+    return name ? ` (${word[0].toUpperCase()}${word.slice(1)}, ${name})` : "";
+  } catch (e) {
+    return "";                                     // not a language code
+  }
+}
+
 /* a pause between a word and its note, as if the word ended a phrase */
 function noteAfter(before, said) {
   return said && /[\p{L}\p{N}»"”’%°]$/u.test(before.trimEnd()) ? "," + said : said;
@@ -492,9 +513,12 @@ function markOf(node, block, before, marks) {
   if (mark === undefined) {
     const t = el.textContent.trim();
     mark = !t ? null : isNote(el, t) ? {note: true} : raisedNumber(el, t, block, before);
-    if (mark && mark.note)
+    if (mark && mark.note) {
+      const lang = readFootnotes ? wordsLang(el, block) : "";
       mark = readFootnotes ?
-        {note: true, text: noteAfter(before, spokenNote(t, wordsLang(el, block)))} : false;
+        {note: true, text: noteAfter(before, otherWikiNote(el, lang) || spokenNote(t, lang))} :
+        false;
+    }
     marks.set(el, mark);
     return mark;
   }
